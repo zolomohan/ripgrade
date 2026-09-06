@@ -1,0 +1,20 @@
+[package]
+name = "ripgrade"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+# For one call: SIGTERM to the sidecar on the way out. The server's own handler
+# in instrumentation.ts is what does the work; this is how it gets told.
+libc = "0.2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

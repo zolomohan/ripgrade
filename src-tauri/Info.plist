@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+    Merged into the Info.plist Tauri generates.
+
+    These are the sentences macOS shows when it asks. Without them the request
+    is never made and the read simply fails, which for this app is the worst
+    possible shape of failure: the scan finds nothing, the library comes up
+    empty, and the app looks like it works. `lib/browse.ts` starts at /Volumes
+    on purpose — an external drive is where a rip lives — so the removable
+    volumes prompt is the one that matters, and the three folder keys cover a
+    library somebody keeps in their home directory instead.
+-->
+<plist version="1.0">
+<dict>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>RipGrade reads the films on your external drives to score them and convert them. It never writes anywhere you have not pointed it at.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>So RipGrade can read a library you keep on your Desktop.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>So RipGrade can read a library you keep in Documents.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>So RipGrade can read films you have just downloaded.</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.video</string>
+</dict>
+</plist>

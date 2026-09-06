@@ -36,6 +36,40 @@ cp -R "$ROOT/public"           "$DIST/server/public"
 mkdir -p "$DIST/server/.next"
 cp -R "$ROOT/.next/static"     "$DIST/server/.next/static"
 
+# Two files `output: "standalone"` copies out of the project that must not
+# travel any further.
+#
+# `.env` is the compose file's environment — PUID, TZ, and a Jackett API key.
+# Next loads it automatically, which is right for a container built from this
+# repo and wrong for a binary handed to somebody else: it would ship one
+# person's credentials inside every copy. Jackett is out of scope for the app
+# anyway; see docs/TauriPort.md.
+#
+# `.ripgrade-data-dir` names a directory on the machine that built this. The
+# .dockerignore has excluded it since the image existed, saying "inside the
+# image that path means nothing", and inside a bundle it means less.
+rm -f "$DIST/server/.env" "$DIST/server/.env."* "$DIST/server/.ripgrade-data-dir"
+
+# Directory symlinks, made real.
+#
+# Turbopack maps a handful of external modules through symlinks under
+# `.next/node_modules` — `better-sqlite3-90e2652d1716b047` pointing at the real
+# package two directories up — and those names are what the compiled chunks
+# require. Tauri's resource copier dereferences symlinks to files and silently
+# drops symlinks to directories, so the bundle came out with the compiled server
+# asking for a module that was no longer there and Node reporting exactly that,
+# in a name nobody would recognise as better-sqlite3.
+#
+# Resolved here rather than worked around downstream: what ships is then a plain
+# tree of plain files, which is one less thing for any later packaging step to
+# have an opinion about. It costs about 28MB of duplication.
+find "$DIST" -type l | while read -r link; do
+  target="$(cd "$(dirname "$link")" && cd "$(dirname "$(readlink "$link")")" 2>/dev/null && pwd)/$(basename "$(readlink "$link")")"
+  [ -d "$target" ] || continue
+  rm "$link"
+  cp -R "$target" "$link"
+done
+
 # The runtime and the six tools, exactly as scripts/vendor.sh assembled them.
 cp -R "$ROOT/vendor/bin"          "$DIST/bin"
 cp -R "$ROOT/vendor/python"       "$DIST/python"

@@ -1,0 +1,226 @@
+// Prevents a console window opening alongside the app on Windows. This app is
+// macOS-only today, and the attribute costs nothing if that changes.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+//! The host: a window, and the Node server behind it.
+//!
+//! Deliberately almost nothing. The application is 24k lines of TypeScript that
+//! already runs, and rewriting it in Rust would be a second app rather than a
+//! port — see docs/TauriPort.md. What Rust is here for is the part a shell
+//! script cannot do well: owning the window, and owning the sidecar's life so
+//! that closing one closes the other.
+
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+
+/// The sidecar, kept so the exit handler can reach it.
+struct Sidecar(Mutex<Option<Child>>);
+
+/// The sidecar's pid, again — reachable from a signal handler, which the
+/// `Sidecar` above is not.
+static SERVER_PID: AtomicI32 = AtomicI32::new(0);
+
+/// SIGTERM, SIGINT and SIGHUP, which Tauri does not handle.
+///
+/// `RunEvent::Exit` covers the ways a person closes an app: Cmd-Q, the red
+/// button, Quit from the Dock. It does not cover a signal — tao installs no
+/// handler, so the host dies where it stands and the sidecar it started is
+/// reparented to launchd and carries on. That is a Node server still holding a
+/// port and a database lock with no window attached to it, and nothing left
+/// that knows how to stop it. `killall RipGrade`, a logout, or a crash reporter
+/// all arrive this way.
+///
+/// The handler does the least that is correct, because almost nothing may be
+/// called from one: `kill` and `_exit` are both async-signal-safe, and the
+/// waiting is left to the child. The server gets its SIGTERM and runs the same
+/// cancels the Stop buttons run; it is orphaned while it does so, but it is
+/// alive, and finishing that cleanup is the whole point.
+extern "C" fn on_signal(_signal: libc::c_int) {
+    let pid = SERVER_PID.load(Ordering::SeqCst);
+    if pid > 0 {
+        unsafe { libc::kill(pid, libc::SIGTERM) };
+    }
+    unsafe { libc::_exit(0) }
+}
+
+fn install_signal_handlers() {
+    for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        unsafe { libc::signal(signal, on_signal as libc::sighandler_t) };
+    }
+}
+
+/// A port the kernel says is free.
+///
+/// Asked for rather than assumed. Docker fixes 3000 inside the container and
+/// maps 6969 outside; an app on somebody's laptop can assume neither, and a
+/// hardcoded port that turns out to be taken fails as a blank window with no
+/// explanation. Binding to port 0 and reading back what was given is the only
+/// way to ask the question.
+///
+/// There is a gap between closing this listener and the server binding the same
+/// port. Nothing can close it — the server binds the port itself, in another
+/// process — and on a desktop machine nothing is racing for ports fast enough
+/// to lose it.
+fn free_port() -> std::io::Result<u16> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    drop(listener);
+    Ok(port)
+}
+
+/// Starts the server, with the three pieces of environment it cannot do without.
+fn spawn_server(resources: &PathBuf, data_dir: &PathBuf, port: u16) -> std::io::Result<Child> {
+    let bin = resources.join("bin");
+
+    // Every subprocess in lib/ is spawned by bare name — mkvmerge, ffmpeg,
+    // dovi_tool, dovi_convert, mediainfo — so this one variable is what points
+    // all five at the bundled copies without a line of application code
+    // changing. The system directories stay behind it because dovi_convert
+    // shells out to small things like `uname`; Homebrew is not added back, and
+    // an app that needed it would have failed its whole purpose.
+    let path = format!(
+        "{}:/usr/bin:/bin:/usr/sbin:/sbin",
+        bin.display()
+    );
+
+    Command::new(bin.join("node"))
+        .arg(resources.join("server/server.js"))
+        .env("PATH", path)
+        // lib/data-dir.ts derives its fallbacks from process.cwd(), which in a
+        // bundle is not the project and may be `/` — and if it were the bundle,
+        // the bundle is read-only and signed. The environment already outranks
+        // every other source in that file, for the reason the Dockerfile gives
+        // about images. A bundle is the same argument.
+        .env("RIPGRADE_DATA_DIR", data_dir)
+        .env("PORT", port.to_string())
+        // 127.0.0.1 rather than 0.0.0.0. The container binds wide on purpose,
+        // so a NAS install is reachable from another machine; a desktop app has
+        // no such reason, and binding wide would put somebody's whole library on
+        // the local network without them asking.
+        .env("HOSTNAME", "127.0.0.1")
+        .env("NODE_ENV", "production")
+        // Closed rather than inherited. ffmpeg reads stdin for keyboard control
+        // unless told not to, and lib/convert.ts spawns with `stdio: ignore` for
+        // the same reason; a server handed a terminal it never reads is a
+        // process that can block on one.
+        .stdin(Stdio::null())
+        .spawn()
+}
+
+/// Waits for the server to answer, then puts it in the window.
+///
+/// A connect rather than an HTTP request: the question is whether the port is
+/// listening, and the first real request should be the one the webview makes.
+fn wait_then_navigate(handle: tauri::AppHandle, port: u16) {
+    let deadline = Instant::now() + Duration::from_secs(90);
+
+    while Instant::now() < deadline {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            if let Some(window) = handle.get_webview_window("main") {
+                if let Ok(url) = format!("http://127.0.0.1:{port}").parse() {
+                    let _ = window.navigate(url);
+                }
+            }
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Ninety seconds is far past a cold start of a 112MB runtime, so reaching
+    // here means the server is not coming. The splash stays up saying "starting
+    // up", which is the one thing that is no longer true — but a window that
+    // lies quietly is better than one that vanishes, and the terminal has the
+    // server's own output for anyone who goes looking.
+    eprintln!("The server did not start listening on port {port} within 90s.");
+}
+
+/// SIGTERM, and time to act on it.
+///
+/// The server has a handler for this in instrumentation.ts: it runs the same
+/// cancels the Stop buttons run, each of which kills a whole process group, and
+/// lets the children's close handlers delete what they left half-built. A
+/// SIGKILL here would skip all of that and leave a mux still writing to the
+/// drive with nothing to hand its work to.
+///
+/// So the signal is sent and then waited on. Three seconds is the server's own
+/// two-second budget plus room to actually exit.
+fn stop_server(child: &mut Child) {
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGTERM);
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(_)) => return,
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
+
+    // It did not go. Now it is killed — a job left half-finished is worse than
+    // this, but a process that outlives its window is worse than both: nothing
+    // would ever bring it down, and the next launch would find its port taken
+    // and its database locked.
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            // "app" rather than anything closer to the product name: Tauri stages
+            // resources next to the binary during a build, and a destination
+            // named `ripgrade` collides with the executable Cargo puts there.
+            let resources = app.path().resource_dir()?.join("app");
+
+            // ~/Library/Application Support/co.drivea.ripgrade. Outside the
+            // bundle because the bundle is read-only and signed, and writing a
+            // database into it would fail — or, if it somehow did not, would
+            // break the signature.
+            let data_dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&data_dir)?;
+
+            let port = free_port()?;
+            let child = spawn_server(&resources, &data_dir, port)?;
+            SERVER_PID.store(child.id() as i32, Ordering::SeqCst);
+            install_signal_handlers();
+            app.manage(Sidecar(Mutex::new(Some(child))));
+
+            // The window opens now, on the bundled splash, rather than after
+            // the server answers. Same second and a half either way; the
+            // difference is whether it is spent looking at a window or at a
+            // bouncing Dock icon.
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("RipGrade")
+                .inner_size(1440.0, 900.0)
+                .min_inner_size(880.0, 600.0)
+                .build()?;
+
+            let handle = app.handle().clone();
+            std::thread::spawn(move || wait_then_navigate(handle, port));
+
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("could not start RipGrade");
+
+    app.run(|handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(sidecar) = handle.try_state::<Sidecar>() {
+                if let Ok(mut guard) = sidecar.0.lock() {
+                    if let Some(mut child) = guard.take() {
+                        stop_server(&mut child);
+                    }
+                }
+            }
+        }
+    });
+}

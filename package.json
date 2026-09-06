@@ -7,7 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsc -p tsconfig.test.json && node --test data/_test/test/"
+    "test": "tsc -p tsconfig.test.json && node --test data/_test/test/",
+    "vendor": "./scripts/vendor.sh && ./scripts/vendor-check.sh",
+    "app": "./scripts/build-app.sh && tauri build",
+    "tauri": "tauri"
   },
   "dependencies": {
     "better-sqlite3": "^12.11.1",
@@ -20,6 +23,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
+    "@tauri-apps/cli": "^2.11.4",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20",
     "@types/react": "^19",
