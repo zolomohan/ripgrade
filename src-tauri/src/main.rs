@@ -122,18 +122,32 @@ fn spawn_server(resources: &PathBuf, data_dir: &PathBuf, port: u16) -> std::io::
         .spawn()
 }
 
+/// The port a `http://host:port` URL names.
+///
+/// Enough parsing for the two URLs this program ever has: one it built itself
+/// from a port the kernel gave it, and one a developer put in an environment
+/// variable. Anything else falls back to 80, which will fail to connect and say
+/// so, rather than being wrong quietly.
+fn port_of(url: &str) -> u16 {
+    url.rsplit(':')
+        .next()
+        .and_then(|tail| tail.trim_end_matches('/').parse().ok())
+        .unwrap_or(80)
+}
+
 /// Waits for the server to answer, then puts it in the window.
 ///
 /// A connect rather than an HTTP request: the question is whether the port is
 /// listening, and the first real request should be the one the webview makes.
-fn wait_then_navigate(handle: tauri::AppHandle, port: u16) {
+fn wait_then_navigate(handle: tauri::AppHandle, url: String) {
+    let port = port_of(&url);
     let deadline = Instant::now() + Duration::from_secs(90);
 
     while Instant::now() < deadline {
         if TcpStream::connect(("127.0.0.1", port)).is_ok() {
             if let Some(window) = handle.get_webview_window("main") {
-                if let Ok(url) = format!("http://127.0.0.1:{port}").parse() {
-                    let _ = window.navigate(url);
+                if let Ok(parsed) = url.parse() {
+                    let _ = window.navigate(parsed);
                 }
             }
             return;
@@ -146,7 +160,7 @@ fn wait_then_navigate(handle: tauri::AppHandle, port: u16) {
     // up", which is the one thing that is no longer true — but a window that
     // lies quietly is better than one that vanishes, and the terminal has the
     // server's own output for anyone who goes looking.
-    eprintln!("The server did not start listening on port {port} within 90s.");
+    eprintln!("The server did not start listening on {url} within 90s.");
 }
 
 /// SIGTERM, and time to act on it.
@@ -188,20 +202,39 @@ fn main() {
             // "app" rather than anything closer to the product name: Tauri stages
             // resources next to the binary during a build, and a destination
             // named `ripgrade` collides with the executable Cargo puts there.
-            let resources = app.path().resource_dir()?.join("app");
+            // A server somebody else is already running — `scripts/dev-app.sh`
+            // starts `next dev` with the same environment the sidecar gets, and
+            // points this at it. The window, the overlaid title bar and the drag
+            // strip are then the real ones while the page hot-reloads, which is
+            // the only way to work on any of them without a five-minute build
+            // between each look.
+            //
+            // Nothing is spawned in that case, and nothing is torn down either:
+            // the process this did not start is not this process's to kill.
+            let url = match std::env::var("RIPGRADE_DEV_URL") {
+                Ok(dev) if !dev.is_empty() => {
+                    eprintln!("Ripgrade: using the server at {dev}");
+                    dev
+                }
+                _ => {
+                    let resources = app.path().resource_dir()?.join("app");
 
-            // ~/Library/Application Support/co.drivea.ripgrade. Outside the
-            // bundle because the bundle is read-only and signed, and writing a
-            // database into it would fail — or, if it somehow did not, would
-            // break the signature.
-            let data_dir = app.path().app_data_dir()?;
-            std::fs::create_dir_all(&data_dir)?;
+                    // ~/Library/Application Support/co.drivea.ripgrade. Outside
+                    // the bundle because the bundle is read-only and signed, and
+                    // writing a database into it would fail — or, if it somehow
+                    // did not, would break the signature.
+                    let data_dir = app.path().app_data_dir()?;
+                    std::fs::create_dir_all(&data_dir)?;
 
-            let port = free_port()?;
-            let child = spawn_server(&resources, &data_dir, port)?;
-            SERVER_PID.store(child.id() as i32, Ordering::SeqCst);
-            install_signal_handlers();
-            app.manage(Sidecar(Mutex::new(Some(child))));
+                    let port = free_port()?;
+                    let child = spawn_server(&resources, &data_dir, port)?;
+                    SERVER_PID.store(child.id() as i32, Ordering::SeqCst);
+                    install_signal_handlers();
+                    app.manage(Sidecar(Mutex::new(Some(child))));
+
+                    format!("http://127.0.0.1:{port}")
+                }
+            };
 
             // The window opens now, on the bundled splash, rather than after
             // the server answers. Same second and a half either way; the
@@ -233,7 +266,7 @@ fn main() {
                 .build()?;
 
             let handle = app.handle().clone();
-            std::thread::spawn(move || wait_then_navigate(handle, port));
+            std::thread::spawn(move || wait_then_navigate(handle, url));
 
             Ok(())
         })
