@@ -6,6 +6,12 @@ node_modules
 out
 build
 
+# The macOS app's bundled binaries and its Rust host, for the same reason as
+# node_modules above: these are Mach-O and this image is Linux. The container
+# gets its own copies from apt and from the two curls further down.
+vendor
+src-tauri
+
 # The library database and the thumbnail cache. These live in a volume, not in
 # the image — baking one in would ship somebody else's drive.
 data
