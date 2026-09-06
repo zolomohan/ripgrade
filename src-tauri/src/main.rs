@@ -33,7 +33,7 @@ static SERVER_PID: AtomicI32 = AtomicI32::new(0);
 /// handler, so the host dies where it stands and the sidecar it started is
 /// reparented to launchd and carries on. That is a Node server still holding a
 /// port and a database lock with no window attached to it, and nothing left
-/// that knows how to stop it. `killall RipGrade`, a logout, or a crash reporter
+/// that knows how to stop it. `killall Ripgrade`, a logout, or a crash reporter
 /// all arrive this way.
 ///
 /// The handler does the least that is correct, because almost nothing may be
@@ -51,7 +51,7 @@ extern "C" fn on_signal(_signal: libc::c_int) {
 
 fn install_signal_handlers() {
     for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
-        unsafe { libc::signal(signal, on_signal as libc::sighandler_t) };
+        unsafe { libc::signal(signal, on_signal as *const () as libc::sighandler_t) };
     }
 }
 
@@ -199,7 +199,7 @@ fn main() {
             // difference is whether it is spent looking at a window or at a
             // bouncing Dock icon.
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("RipGrade")
+                .title("Ripgrade")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(880.0, 600.0)
                 .build()?;
@@ -210,7 +210,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("could not start RipGrade");
+        .expect("could not start Ripgrade");
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {

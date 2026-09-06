@@ -20,8 +20,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "RipGrade",
-    short_name: "RipGrade",
+    name: "Ripgrade",
+    short_name: "Ripgrade",
     description: "Audit the technical quality of a local film library",
     start_url: "/",
     display: "standalone",

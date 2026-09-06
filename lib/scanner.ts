@@ -241,7 +241,7 @@ function unreachableSentence({
   if (why === "not plugged in")
     return volume ? `${opens} is not plugged in` : `${opens} is not there`;
   if (why === "permission refused")
-    return `RipGrade is not allowed to read ${it}`;
+    return `Ripgrade is not allowed to read ${it}`;
   if (why === "readable but empty")
     return `${opens} is there, but nothing is on it`;
   if (why === "not a folder") return `${opens} is not a folder`;

@@ -2,7 +2,7 @@ import { getDownloadLog } from "@/lib/qbittorrent";
 import { readLayout } from "@/lib/layout";
 import { DownloadsView } from "./downloads-view";
 
-export const metadata = { title: "Downloads — RipGrade" };
+export const metadata = { title: "Downloads — Ripgrade" };
 
 // Reads the database and qBittorrent on every request, like the library itself.
 export const dynamic = "force-dynamic";

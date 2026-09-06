@@ -7,7 +7,7 @@ import { getLibrary } from "@/lib/library";
 import { cleanupFiles, filmsByPath, libraryTasks } from "@/lib/queue-tasks";
 import { JobsView } from "./jobs-view";
 
-export const metadata = { title: "Jobs — RipGrade" };
+export const metadata = { title: "Jobs — Ripgrade" };
 
 // The log is read on every request, like the library itself: a job that ended
 // while this page was open has already written its row.

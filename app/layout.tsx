@@ -86,7 +86,7 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "RipGrade",
+  title: "Ripgrade",
   description: "Audit the technical quality of a local film library",
   // Installed as an app, this is the name under the dock icon and in the menu
   // bar. `capable` is what tells Safari to open it in its own window rather
@@ -94,7 +94,7 @@ export const metadata: Metadata = {
   // both are read, so both say it.
   appleWebApp: {
     capable: true,
-    title: "RipGrade",
+    title: "Ripgrade",
     statusBarStyle: "black-translucent",
   },
 };

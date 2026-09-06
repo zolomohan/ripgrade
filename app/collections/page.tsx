@@ -3,7 +3,7 @@ import { getCustomSets } from "@/lib/custom-collections";
 import { getMovies } from "@/lib/library";
 import { CollectionsView } from "./collections-view";
 
-export const metadata = { title: "Collections — RipGrade" };
+export const metadata = { title: "Collections — Ripgrade" };
 
 export const dynamic = "force-dynamic";
 

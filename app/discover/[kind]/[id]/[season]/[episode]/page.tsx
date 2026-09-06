@@ -45,8 +45,8 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return {
     title:
       number === undefined || !within
-        ? "Not found — RipGrade"
-        : `${numbering(number, within)} — RipGrade`,
+        ? "Not found — Ripgrade"
+        : `${numbering(number, within)} — Ripgrade`,
   };
 }
 

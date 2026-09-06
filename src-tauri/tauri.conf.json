@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "RipGrade",
+  "productName": "Ripgrade",
   "version": "0.1.0",
   "identifier": "co.drivea.ripgrade",
   "build": {
@@ -17,7 +17,7 @@
     "targets": ["app", "dmg"],
     "icon": ["icons/icon.icns"],
     "resources": {
-      "../dist/RipGrade/": "app/"
+      "../dist/Ripgrade/": "app/"
     },
     "macOS": {
       "entitlements": "entitlements.plist",

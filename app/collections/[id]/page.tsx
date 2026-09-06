@@ -19,7 +19,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }) {
   const set = await getCollectionSet(Number((await params).id), getMovies());
-  return { title: `${set?.name ?? "Collection"} — RipGrade` };
+  return { title: `${set?.name ?? "Collection"} — Ripgrade` };
 }
 
 export default async function CollectionPage({

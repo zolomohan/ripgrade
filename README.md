@@ -193,7 +193,7 @@ changed.
 
 ## Installing it as an app
 
-RipGrade ships a web app manifest, so it can leave the browser and live in the dock with its own
+Ripgrade ships a web app manifest, so it can leave the browser and live in the dock with its own
 icon and its own window — no address bar, no tab strip, and a name in the menu bar.
 
 **macOS, Safari** — open the app, then **File → Add to Dock**. Safari picks up the name, the skull
@@ -267,7 +267,7 @@ still read from the environment first, falling back to Settings.
 ### Jackett — finding better releases
 
 [Jackett](https://github.com/Jackett/Jackett) is a local proxy that holds your indexer logins and
-exposes them all as one Torznab feed. RipGrade talks to one URL on your own machine and never
+exposes them all as one Torznab feed. Ripgrade talks to one URL on your own machine and never
 contacts a tracker directly. Everything it does is read-only: a search returns names, sizes and
 links.
 
@@ -595,7 +595,7 @@ rm -rf data/thumbs/
 
 <sub>
 
-**A note on scope.** RipGrade audits files you already have and points at where better copies exist.
+**A note on scope.** Ripgrade audits files you already have and points at where better copies exist.
 It never fetches a torrent or contacts a peer itself — Jackett reads public feeds, qBittorrent does
 the transferring, and both are yours to configure. What you do with the information is your call
 and your responsibility.

@@ -5,7 +5,7 @@ import { computeShowStats, computeStats } from "@/lib/stats";
 import { EmptyState } from "@/app/empty-state";
 import { StatsView } from "./stats-view";
 
-export const metadata = { title: "Stats — RipGrade" };
+export const metadata = { title: "Stats — Ripgrade" };
 
 // Recomputed per request from the derived rows; there is nothing to cache.
 export const dynamic = "force-dynamic";

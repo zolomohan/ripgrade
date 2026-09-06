@@ -14,7 +14,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-DIST="$ROOT/dist/RipGrade"
+DIST="$ROOT/dist/Ripgrade"
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
@@ -99,7 +99,7 @@ export PATH
 #    `/`. Worse, if it were the bundle, the bundle is read-only and signed.
 #    The environment already outranks every other source in that file, for the
 #    reason the Dockerfile gives about images; a bundle is the same argument.
-RIPGRADE_DATA_DIR="${RIPGRADE_DATA_DIR:-$HOME/Library/Application Support/RipGrade}"
+RIPGRADE_DATA_DIR="${RIPGRADE_DATA_DIR:-$HOME/Library/Application Support/Ripgrade}"
 export RIPGRADE_DATA_DIR
 mkdir -p "$RIPGRADE_DATA_DIR"
 
@@ -117,7 +117,7 @@ HOSTNAME=127.0.0.1
 NODE_ENV=production
 export PORT HOSTNAME NODE_ENV
 
-echo "RipGrade  data: $RIPGRADE_DATA_DIR"
+echo "Ripgrade  data: $RIPGRADE_DATA_DIR"
 echo "          url:  http://127.0.0.1:$PORT"
 echo
 

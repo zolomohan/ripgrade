@@ -13,7 +13,7 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }) {
   const set = getCustomSet(Number((await params).id), getMovies());
-  return { title: `${set?.name ?? "Collection"} — RipGrade` };
+  return { title: `${set?.name ?? "Collection"} — Ripgrade` };
 }
 
 /**

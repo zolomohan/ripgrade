@@ -36,7 +36,7 @@ import { Tmdb } from "./tmdb";
 import { DEFAULT_ROOT } from "@/lib/browse";
 import { glassSummary } from "@/lib/glass";
 
-export const metadata = { title: "Settings — RipGrade" };
+export const metadata = { title: "Settings — Ripgrade" };
 
 export const dynamic = "force-dynamic";
 

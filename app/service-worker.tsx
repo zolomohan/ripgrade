@@ -10,7 +10,7 @@ import { useEffect } from "react";
  * Guarded, because a service worker is only available on a secure origin, and
  * this app is very often not on one: `localhost` counts as secure, but the same
  * app opened at `http://nas.local:6969` from another machine does not. That is
- * a supported way to run RipGrade, so registration failing there is expected
+ * a supported way to run Ripgrade, so registration failing there is expected
  * rather than broken — the manifest still installs, and Safari's Add to Dock
  * never wanted this file in the first place.
  */

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# RipGrade, with its five command-line tools inside it.
+# Ripgrade, with its five command-line tools inside it.
 #
 # The app is only half of itself without MediaInfo, ffmpeg, dovi_tool,
 # mkvmerge and dovi_convert — the scan, the RPU read and the Profile 7 → 8.1

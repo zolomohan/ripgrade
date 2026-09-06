@@ -12,7 +12,7 @@ import { EmptyState } from "@/app/empty-state";
 // Every render reads the local database, so there is nothing worth prerendering.
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "Library — RipGrade" };
+export const metadata = { title: "Library — Ripgrade" };
 
 export default async function Page() {
   const roots = await getLibraryFolders();

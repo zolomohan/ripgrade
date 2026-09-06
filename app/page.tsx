@@ -12,7 +12,7 @@ import { hasJackett } from "@/lib/jackett";
 // nothing worth prerendering.
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "RipGrade" };
+export const metadata = { title: "Ripgrade" };
 
 export default async function Page() {
   const roots = getLibraryRoots();
@@ -60,7 +60,7 @@ export default async function Page() {
         >
           {roots.length > 0
             ? "The scan runs when the app starts, or on demand from Settings. Once it has read the drive, this page reports what needs doing."
-            : "Point RipGrade at the folder your films live in and it will read every file, score it, and say what is worth replacing."}
+            : "Point Ripgrade at the folder your films live in and it will read every file, score it, and say what is worth replacing."}
         </EmptyState>
       ) : (
         <DashboardView

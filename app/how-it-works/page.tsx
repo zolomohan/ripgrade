@@ -13,7 +13,7 @@ import {
 } from "@/lib/derive";
 import { HEAD_FRAMES } from "@/lib/dovi";
 
-export const metadata = { title: "How it works — RipGrade" };
+export const metadata = { title: "How it works — Ripgrade" };
 
 const SEVERITY_STYLE: Record<string, string> = {
   critical: "text-red-600 dark:text-red-400",

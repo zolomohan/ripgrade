@@ -41,10 +41,10 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { kind, id } = await params;
   const tmdbId = idOf(id);
   const wish = kindOf(kind);
-  if (!wish || !tmdbId) return { title: "Not found — RipGrade" };
+  if (!wish || !tmdbId) return { title: "Not found — Ripgrade" };
 
   const name = await discoverTitleName(wish, tmdbId);
-  return { title: name ? `${name} — RipGrade` : "RipGrade" };
+  return { title: name ? `${name} — Ripgrade` : "Ripgrade" };
 }
 
 export default async function DiscoverPage({ params }: Params) {

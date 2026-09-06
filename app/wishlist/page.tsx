@@ -9,7 +9,7 @@ import {
 } from "@/lib/wishlist-search";
 import { WishlistView } from "./wishlist-view";
 
-export const metadata = { title: "Wishlist — RipGrade" };
+export const metadata = { title: "Wishlist — Ripgrade" };
 
 // Reads the database and qBittorrent on every request, like the library itself.
 export const dynamic = "force-dynamic";
