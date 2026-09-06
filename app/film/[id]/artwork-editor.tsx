@@ -221,6 +221,9 @@ export function ArtworkEditor({
   const [pending, startTransition] = useTransition();
   const trigger = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  /** Cleared and re-set on every scrolled frame; fires once the run stops. */
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
   const router = useRouter();
 
   /**
@@ -302,6 +305,28 @@ export function ArtworkEditor({
         setError(err instanceof Error ? err.message : String(err));
       }
     });
+  }
+
+  /**
+   * Marks the grid as moving, and unmarks it a beat after it stops.
+   *
+   * Written straight onto the node rather than held in state: this runs on
+   * every scrolled frame, and a `setState` there would re-render a couple of
+   * hundred tiles to change one attribute. What the mark does is in
+   * globals.css — `.tile-grid[data-scrolling]` — and the reason it has to
+   * exist is there too.
+   */
+  function moving() {
+    const node = grid.current;
+    if (!node) return;
+    if (!node.hasAttribute("data-scrolling")) {
+      node.setAttribute("data-scrolling", "");
+    }
+    clearTimeout(settling.current);
+    settling.current = setTimeout(
+      () => node.removeAttribute("data-scrolling"),
+      120,
+    );
   }
 
   /**
@@ -606,7 +631,15 @@ export function ArtworkEditor({
             onDragLeave={() => setDragDepth((depth) => Math.max(0, depth - 1))}
             onDrop={drop}
           >
-            <div className="h-full overflow-y-auto p-5">
+            {/* `overscroll-contain` so the end of the grid is the end of the
+                gesture. Without it a trackpad flick that runs out of tiles
+                chains into the page behind — which a dialog has frozen, so the
+                run does not scroll anything and instead rubber-bands the whole
+                window against its own edge. */}
+            <div
+              className="h-full overflow-y-auto overscroll-contain p-5"
+              onScroll={moving}
+            >
               {!images && !error && (
                 <div className={`grid gap-3 ${KINDS[tab].grid}`}>
                   {Array.from({ length: KINDS[tab].count }, (_, i) => (
@@ -631,7 +664,10 @@ export function ArtworkEditor({
               )}
 
               {choices.length > 0 && (
-                <div className={`grid gap-3 ${KINDS[tab].grid}`}>
+                <div
+                  ref={grid}
+                  className={`tile-grid grid gap-3 ${KINDS[tab].grid}`}
+                >
                   {choices.map((choice) => (
                     <button
                       key={choice.filePath}
@@ -642,7 +678,17 @@ export function ArtworkEditor({
                       // has no height until its image arrives, so the grid
                       // collapsed to a row of lines between the skeletons
                       // disappearing and the pictures landing.
-                      className={`group relative overflow-hidden rounded-control ring-1 ring-line transition-transform hover:scale-[1.02] disabled:opacity-40 ${KINDS[tab].shape} ${
+                      // Off-screen tiles are skipped entirely — no layout, no
+                      // paint, no decode. This grid runs to a couple of hundred
+                      // images and every one of them used to be drawn on every
+                      // scrolled frame, inside a pane of glass that has to be
+                      // re-filtered whenever anything in it is redrawn. Safe
+                      // to contain because a tile's size is not its contents':
+                      // the width comes from the grid column and the height
+                      // from `shape`, which is an aspect ratio or a fixed
+                      // number, so a skipped tile measures exactly as a drawn
+                      // one does.
+                      className={`group relative overflow-hidden rounded-control ring-1 ring-line transition-transform [content-visibility:auto] hover:scale-[1.02] disabled:opacity-40 ${KINDS[tab].shape} ${
                         // Logos are cut out against transparency and are
                         // usually white, so they need something behind them to
                         // be visible at all — and something dark, since that is
@@ -657,6 +703,13 @@ export function ArtworkEditor({
                         src={imageUrl(choice.filePath, KINDS[tab].bucket)}
                         alt=""
                         loading="lazy"
+                        // Off the main thread. The default lets the browser
+                        // decode an arriving image synchronously to get it into
+                        // the next frame, which is a whole poster's worth of
+                        // work landing in the middle of a scroll — the stutter
+                        // arrives with the picture, which is why it looked like
+                        // the pictures were causing it.
+                        decoding="async"
                         className={
                           tab === "logo"
                             ? "max-h-full w-auto object-contain"

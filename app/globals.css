@@ -3606,3 +3606,25 @@ html {
     opacity: 0.4;
   }
 }
+
+/*
+ * A wall of artwork, while it is moving — see `ArtworkEditor` in
+ * app/film/[id]/artwork-editor.tsx.
+ *
+ * Every tile in that grid lifts a little under the pointer, which is the right
+ * answer when the pointer is what moved and the wrong one when the grid is.
+ * The browser re-runs its hover test on every scrolled frame, so a flick down
+ * a couple of hundred posters drags the cursor across a couple of hundred
+ * tiles, each of which starts a transform transition on the way past. Nothing
+ * is being pointed at — it reads as the grid flickering under you, and each of
+ * those repaints lands inside a dialog-sized pane of glass, which is the most
+ * expensive surface in the app to make dirty.
+ *
+ * So the grid stops answering the pointer for as long as it is in motion. The
+ * class goes on the grid rather than on the scroller above it: a scroller that
+ * cannot be hit is a scroller the wheel scrolls straight past, which would end
+ * the gesture that set this.
+ */
+.tile-grid[data-scrolling] {
+  pointer-events: none;
+}
