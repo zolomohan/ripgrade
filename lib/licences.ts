@@ -89,15 +89,23 @@ export const BUNDLED_TOOLS: BundledTool[] = [
 ];
 
 /**
- * Where the texts are.
+ * Where the texts are. The environment, and nothing else.
  *
- * Beside the server inside the bundle, and under `vendor/` when this is run
- * from the project — the same shape as everything else here, and set by the
- * host rather than guessed at for the same reason `RIPGRADE_DATA_DIR` is.
+ * No fallback, and the absence is the point twice over. Nothing needs one: this
+ * whole view is behind `IS_DESKTOP`, which only the Tauri host sets, and the
+ * host sets this in the same breath — so a default would be a path that is
+ * never taken, written to be read as if it were.
+ *
+ * And a default here is expensive in a way that is not obvious. Written as
+ * `?? "vendor/licenses"`, or as a join onto `process.cwd()`, the path becomes
+ * something `next build` can resolve — so tracing follows it, finds it lands in
+ * the project, and decides this route may touch anything. It then copies the
+ * whole project into `output: "standalone"`: `vendor/`, `src-tauri/target/`,
+ * and the last assembled `dist/`. That produced a 25GB server, twice, while
+ * printing a warning in the middle of five hundred lines of build output.
+ * `scripts/build-app.sh` fails on that warning now; this is the other half.
  */
-const LICENCE_DIR =
-  process.env.RIPGRADE_LICENSES_DIR ??
-  path.join(/*turbopackIgnore: true*/ process.cwd(), "vendor", "licenses");
+const LICENCE_DIR = process.env.RIPGRADE_LICENSES_DIR;
 
 /**
  * One licence, as text.
@@ -108,8 +116,20 @@ const LICENCE_DIR =
  * page.
  */
 export async function readLicence(tool: BundledTool): Promise<string> {
+  // Nothing set it, so this is not the app — see above. The rows still name the
+  // licence and link the source, which is the part that carries the obligation.
+  if (!LICENCE_DIR) return "";
+
   try {
-    const raw = await readFile(path.join(LICENCE_DIR, tool.file), "utf8");
+    // Marked for the same reason `LICENCE_DIR` above is. Without it, tracing
+    // reads this as "this route may touch anything", takes the whole project
+    // into `output: "standalone"` — and since `dist/` is in the project by
+    // then, the build copies its own last output into itself. That is a 15GB
+    // server, and it is a silent one: the warning is a warning.
+    const raw = await readFile(
+      path.join(/*turbopackIgnore: true*/ LICENCE_DIR, tool.file),
+      "utf8",
+    );
     if (!tool.file.endsWith(".html")) return raw;
     return raw
       .replace(/<br\s*\/?>/gi, "\n")

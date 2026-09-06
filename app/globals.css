@@ -3628,3 +3628,44 @@ html {
 .tile-grid[data-scrolling] {
   pointer-events: none;
 }
+
+/*
+ * Room for the traffic lights.
+ *
+ * The macOS app draws under its own title bar — `TitleBarStyle::Overlay` in
+ * src-tauri/src/main.rs — so a film's backdrop reaches the top of the frame and
+ * the rail's glass carries on up behind it, instead of both starting an inch
+ * down from a black strip. What is still up there is the close/minimise/zoom
+ * trio, floating over whatever the page put there, and in this app that is the
+ * top-left corner of the rail: the skull and the wordmark, sitting at 32px.
+ * The lights end at about 32px too, and two things at the same height in the
+ * same corner is one of them printed over the other.
+ *
+ * So the rail starts lower, and only in the app. A browser tab has no lights
+ * and gaining a gap for ones it does not have would be a worse window than the
+ * one it has now.
+ *
+ * The number is the height of the strip the lights sit in, and the rail's own
+ * `py-6` is already inside it — 24px of that gap was there before, so this adds
+ * the difference and no more. Written as a variable because the mobile drawer
+ * below uses the same rail markup at a size where none of this applies.
+ */
+:root {
+  --titlebar-inset: 0px;
+}
+
+[data-desktop="on"] {
+  --titlebar-inset: 28px;
+}
+
+[data-desktop="on"] .rail-scroll {
+  padding-top: calc(1.5rem + var(--titlebar-inset));
+}
+
+/*
+ * The strip itself stays draggable, which is the title bar's one remaining job
+ * and something the page must not take away. Nothing in the rail's top gap is
+ * interactive now, so nothing needs saying here — but if a control is ever put
+ * up there it wants `-webkit-app-region: no-drag`, or it will move the window
+ * instead of being pressed.
+ */

@@ -251,6 +251,15 @@ export default async function RootLayout({
        * is how anyone looking at them reads them. See globals.css.
        */
       data-sheen={glass.sheen ? "on" : "off"}
+      /*
+       * Whether this is Ripgrade.app rather than a browser tab.
+       *
+       * One thing turns on it, and it is a matter of millimetres: the app draws
+       * under its own title bar, so the rail has to start below where the
+       * traffic lights sit. A tab has no lights and needs no gap. See the
+       * `[data-desktop="on"]` rule in globals.css.
+       */
+      data-desktop={IS_DESKTOP ? "on" : undefined}
       className={`${inter.variable} ${display.variable} ${mono.variable} ${logo.variable} ${score.variable} h-full antialiased`}
     >
       <body className="min-h-full">

@@ -20,11 +20,32 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
 [ -x "$ROOT/vendor/bin/node" ] || { echo "vendor/ is not populated — run ./scripts/vendor.sh first" >&2; exit 1; }
 
+# Before the build, not after. `next build` traces the project directory, and
+# the last assembled tree is in it — so a build that traced too widely would
+# copy its own previous output into itself, and the one after that would copy
+# that. Removing it first means the worst case is one bad build rather than a
+# geometric one.
+rm -rf "$ROOT/dist"
+
 say "next build"
-(cd "$ROOT" && npm run build)
+(cd "$ROOT" && npm run build 2>&1 | tee "$ROOT/.next/build.log")
+
+# The trace warning is a warning, and a warning in five hundred lines of build
+# output is a thing nobody sees. It says the build traced the whole project
+# because of a filesystem call it could not resolve — which produces a server
+# with `vendor/` inside it and, once `dist/` exists, itself. It has happened
+# twice: lib/artwork.ts in phase 1, lib/licences.ts in phase 4. Both times the
+# build said so and both times it went unread, so now it stops here.
+if grep -q "Encountered unexpected file" "$ROOT/.next/build.log"; then
+  printf '\n\033[31m==> the build traced the whole project\033[0m\n\n'
+  grep -A6 "Import trace:" "$ROOT/.next/build.log" | head -20
+  echo
+  echo "  A path built from a value the build cannot resolve — process.cwd(), or a"
+  echo "  directory named by a database row. Mark it: path.join(/*turbopackIgnore: true*/ x, y)."
+  exit 1
+fi
 
 say "assembling $DIST"
-rm -rf "$DIST"
 mkdir -p "$DIST"
 
 # `output: "standalone"` emits server.js and the node_modules it traced, and

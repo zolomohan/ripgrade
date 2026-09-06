@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, RunEvent, TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
 
 /// The sidecar, kept so the exit handler can reach it.
 struct Sidecar(Mutex<Option<Child>>);
@@ -211,6 +211,25 @@ fn main() {
                 .title("Ripgrade")
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(880.0, 600.0)
+                // The page goes all the way up, and the title bar is a pane of
+                // glass over it with the traffic lights floating on top.
+                //
+                // The default draws an opaque strip across the top of the
+                // window, and this app's whole top edge is something to look
+                // at: a film's backdrop reaching the top of the frame, the
+                // rail's glass carrying on up behind it. A black bar above all
+                // of that is a window pretending the picture starts an inch
+                // down.
+                //
+                // The lights still need their corner. `[data-desktop="on"]` in
+                // globals.css is what holds the rail's mark clear of them, and
+                // the strip stays draggable because the title bar is still
+                // there — it is transparent, not gone.
+                .title_bar_style(TitleBarStyle::Overlay)
+                // And the name goes with it. It is on the mark in the rail, two
+                // centimetres below and larger, and a window does not need to
+                // say what it is twice.
+                .hidden_title(true)
                 .build()?;
 
             let handle = app.handle().clone();

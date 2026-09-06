@@ -498,7 +498,7 @@ export function Sidebar() {
          * and the links belong to the column, and this is the line between
          * them.
          */}
-        <div className="flex flex-1 flex-col gap-8 overflow-y-auto px-4 py-6">
+        <div className="rail-scroll flex flex-1 flex-col gap-8 overflow-y-auto px-4 py-6">
           {/* px-3 rather than none, so the mark starts on the same vertical line
               as the labels below it rather than hanging left of them. */}
           <Brand className="mt-2 px-3" />
