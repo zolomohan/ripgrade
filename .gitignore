@@ -60,3 +60,7 @@ next-env.d.ts
 
 # Rust build output for the Tauri host.
 /src-tauri/target/
+
+# The assembled app tree from scripts/build-app.sh — a build product, and a
+# third of a gigabyte of one.
+/dist/

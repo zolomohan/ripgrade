@@ -85,7 +85,7 @@ sharp.concurrency(1);
  */
 export const THUMB_WIDTHS = new Set([160, 640, 1280]);
 
-const CACHE_DIR = path.join(DATA_DIR, "thumbs");
+const CACHE_DIR = path.join(/*turbopackIgnore: true*/ DATA_DIR, "thumbs");
 mkdirSync(CACHE_DIR, { recursive: true });
 
 const hashOf = (filePath: string) =>

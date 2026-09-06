@@ -11,6 +11,7 @@ build
 # gets its own copies from apt and from the two curls further down.
 vendor
 src-tauri
+dist
 
 # The library database and the thumbnail cache. These live in a volume, not in
 # the image — baking one in would ship somebody else's drive.

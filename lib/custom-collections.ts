@@ -47,7 +47,7 @@ export type CustomSet = CollectionSet & {
  * store — the one directory a Docker install already keeps.
  */
 export const collectionDir = (id: number) =>
-  path.join(DATA_DIR, "collections", String(id));
+  path.join(/*turbopackIgnore: true*/ DATA_DIR, "collections", String(id));
 
 type SetRow = { id: number; name: string; created_at: number };
 

@@ -57,6 +57,18 @@ const STEMS = {
  * Finds the poster and backdrop sitting alongside a movie file. Stems are
  * matched exactly so `poster-1.jpeg` (a second copy) does not displace
  * `poster.jpeg`.
+ *
+ * The `turbopackIgnore` markers below and in `saveArtwork` are for the build
+ * rather than the runtime, and they earn their noise. `next build` traces what
+ * each route reaches so `output: "standalone"` can copy it, and a `path.join`
+ * whose first argument it cannot resolve reads as "this route may touch
+ * anything": the standalone server came out at 249MB with the entire project
+ * inside it, `vendor/`'s 158MB of Mach-O binaries included. Marked, it is 84MB.
+ *
+ * There is nothing to resolve. `dir` is a folder on somebody's drive, named by
+ * a row in the database, and not knowing it until it is called is the whole
+ * point of the function. Saying so is the fix; making the path static is not
+ * on offer.
  */
 export async function findArtwork(dir: string): Promise<Artwork> {
   let entries;
@@ -80,7 +92,7 @@ export async function findArtwork(dir: string): Promise<Artwork> {
     if (!Object.values(STEMS).some((names) => names.includes(stem))) continue;
 
     const found = byStem.get(stem) ?? new Map<string, string>();
-    found.set(ext, path.join(dir, entry.name));
+    found.set(ext, path.join(/*turbopackIgnore: true*/ dir, entry.name));
     byStem.set(stem, found);
   }
 
@@ -199,7 +211,7 @@ export async function saveArtwork(
     throw new Error(`Could not download artwork: HTTP ${response.status}`);
   }
 
-  const target = path.join(dir, SAVED_NAMES[kind]);
+  const target = path.join(/*turbopackIgnore: true*/ dir, SAVED_NAMES[kind]);
   await writeFile(target, Buffer.from(await response.arrayBuffer()));
   return target;
 }
@@ -253,7 +265,7 @@ export async function saveUploadedArtwork(
   if (!format) throw new Error("That file is not an image.");
 
   const want = ENCODED_AS[kind];
-  const target = path.join(dir, SAVED_NAMES[kind]);
+  const target = path.join(/*turbopackIgnore: true*/ dir, SAVED_NAMES[kind]);
 
   if (format === want) {
     await writeFile(target, bytes);

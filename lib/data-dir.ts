@@ -51,10 +51,25 @@ import path from "node:path";
  * about to find it. Git-ignored, and `.dockerignore`d: it names a path on the
  * machine that wrote it, and inside an image that path means nothing.
  */
-export const POINTER_FILE = path.join(process.cwd(), ".ripgrade-data-dir");
+export const POINTER_FILE = path.join(
+  /*turbopackIgnore: true*/ process.cwd(),
+  ".ripgrade-data-dir",
+);
 
-/** Where it lands when nobody has said otherwise. */
-export const DEFAULT_DATA_DIR = path.join(process.cwd(), "data");
+/**
+ * Where it lands when nobody has said otherwise.
+ *
+ * The marker is for `next build`, not for this. Tracing resolves
+ * `process.cwd()` to the project root, finds this path static enough to
+ * follow, and copies whatever `data/` holds into `output: "standalone"` — on a
+ * machine where this default is the real one, that is somebody's library
+ * database and thumbnail cache baked into the server. Nothing needs it there:
+ * `lib/db.ts` and `lib/thumbs.ts` both mkdir their way in at runtime.
+ */
+export const DEFAULT_DATA_DIR = path.join(
+  /*turbopackIgnore: true*/ process.cwd(),
+  "data",
+);
 
 
 function chosenDataDir(): string | undefined {

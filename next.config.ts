@@ -1,6 +1,65 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  /*
+   * A server that can be copied somewhere and run, rather than a project that
+   * has to be installed first.
+   *
+   * `next build` traces what each route actually reaches and writes
+   * `.next/standalone` — a `server.js` and the fraction of `node_modules` it
+   * needs, out of a tree that is half a gigabyte here. That is what the macOS
+   * app bundle carries: a Mac that has never had Node on it cannot run
+   * `npm ci`, and an app that asked it to would not be an app.
+   *
+   * This is emitted *alongside* the ordinary build rather than in place of it.
+   * `.next` still holds everything, so `next start` and the Dockerfile's
+   * `COPY --from=builder /app/.next` are untouched by this line. The image
+   * grows by the duplicated tree, which is the price of not having two build
+   * configurations to keep true. Switching the runner over to `server.js` would
+   * shrink it well below where it started — a later change, and not one this
+   * needs.
+   *
+   * Two things `standalone` does not copy, and the bundler has to: `public/`
+   * and `.next/static`. Next assumes a CDN is serving them, which is a fair
+   * assumption about a deployment and a wrong one about an app on a laptop.
+   * See scripts/build-app.sh.
+   */
+  output: "standalone",
+
+  /*
+   * The two native modules, named because tracing cannot see them.
+   *
+   * `@vercel/nft` follows `import` and `require` through the source. sharp and
+   * better-sqlite3 both load a `.node` binary at runtime by a path they compute
+   * — which is the point of a prebuild, and invisible to a static read of the
+   * code. Left to the trace, the standalone server starts and then fails on the
+   * first thumbnail and the first query: the two things this app does before it
+   * does anything else. Next's own documentation names sharp here for the same
+   * reason.
+   *
+   * `@img` is named separately, and naming `sharp` without it is worse than
+   * naming neither. sharp's real work lives in two sibling packages — the
+   * binding and the 17MB `libvips-cpp` dylib it links — and tracing took the
+   * binding and left the dylib. sharp then does what it is designed to do when
+   * the native path fails: falls back to its WebAssembly build, which is not
+   * traced either, and the server dies during instrumentation with
+   * `Cannot find module '@emnapi/runtime'` — three steps removed from the file
+   * that was actually missing.
+   *
+   * darwin-arm64 by name rather than a wildcard over `@img`, because the
+   * wildcard would carry every platform sharp publishes to serve one. That
+   * makes this build Apple Silicon only, which the bundle is anyway: see
+   * scripts/vendor.sh, which fetches arm64 binaries throughout.
+   */
+  outputFileTracingIncludes: {
+    "/*": [
+      "node_modules/sharp/**/*",
+      "node_modules/better-sqlite3/**/*",
+      "node_modules/@img/sharp-darwin-arm64/**/*",
+      "node_modules/@img/sharp-libvips-darwin-arm64/**/*",
+    ],
+  },
+
   experimental: {
     /*
      * Turbopack's compilation cache, kept in memory rather than on disk.

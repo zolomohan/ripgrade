@@ -31,13 +31,18 @@ MEDIAINFO_VERSION=26.05
 FFMPEG_TAG=b6.1.1
 PYTHON_RELEASE=20260901
 PYTHON_VERSION=3.13.15
+# The Node the app runs on. Must match the Node that built node_modules: sharp
+# and better-sqlite3 load compiled `.node` files, and those are tied to a
+# NODE_MODULE_VERSION rather than to a semver range. A mismatch is not a warning
+# at build time, it is a throw on the first query.
+NODE_VERSION=24.11.1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VENDOR="$ROOT/vendor"
 CACHE="$VENDOR/.cache"
 BIN="$VENDOR/bin"
 
-mkdir -p "$CACHE" "$BIN/libs" "$VENDOR/python" "$VENDOR/dovi_convert" "$VENDOR/licenses"
+mkdir -p "$CACHE" "$BIN/libs" "$VENDOR/node" "$VENDOR/python" "$VENDOR/dovi_convert" "$VENDOR/licenses"
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
@@ -47,6 +52,21 @@ fetch() { # fetch <url> <cached-name>
   curl -fsSL -o "$CACHE/$2.part" "$1"
   mv "$CACHE/$2.part" "$CACHE/$2"
 }
+
+
+# --- node ---------------------------------------------------------------------
+# The runtime, because a Mac does not come with one and installing it is the
+# step this whole exercise exists to remove. Only `bin/node` and the ICU data
+# beside it are taken — npm, npx and the headers are a development install and
+# the bundle is not one.
+say "Node $NODE_VERSION"
+fetch "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-darwin-arm64.tar.gz" \
+      "node-v${NODE_VERSION}-darwin-arm64.tar.gz"
+rm -rf "$VENDOR/node" && mkdir -p "$VENDOR/node"
+tar -xzf "$CACHE/node-v${NODE_VERSION}-darwin-arm64.tar.gz" -C "$VENDOR/node" \
+    --strip-components=1 "node-v${NODE_VERSION}-darwin-arm64/bin/node"
+cp "$VENDOR/node/bin/node" "$BIN/node"
+rm -rf "$VENDOR/node"
 
 # --- dovi_tool --------------------------------------------------------------
 # A static Rust binary linking nothing outside /usr/lib, and the only one of the
@@ -145,7 +165,7 @@ ln -sf ../python/bin/python3 "$BIN/python3"
 # The quarantine flag goes because these were downloaded. In the shipped bundle
 # they are covered by the app's own signature instead.
 say "signing"
-for b in "$BIN/ffmpeg" "$BIN/dovi_tool" "$BIN/mkvmerge" "$BIN/mkvextract" \
+for b in "$BIN/node" "$BIN/ffmpeg" "$BIN/dovi_tool" "$BIN/mkvmerge" "$BIN/mkvextract" \
          "$BIN/mediainfo" "$BIN/libs/libQt6Core.6.dylib" "$VENDOR/python/bin/python3.13"; do
   if codesign -v "$b" >/dev/null 2>&1; then
     echo "  already signed: $(basename "$b")"

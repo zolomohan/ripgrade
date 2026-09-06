@@ -374,7 +374,7 @@ CREATE TABLE IF NOT EXISTS job_runs (
 CREATE INDEX IF NOT EXISTS job_runs_finished ON job_runs (finished_at DESC);
 `;
 
-const DB_PATH = path.join(DATA_DIR, "medlib.db");
+const DB_PATH = path.join(/*turbopackIgnore: true*/ DATA_DIR, "medlib.db");
 
 /**
  * Whether this process is `next build` rather than the app.
