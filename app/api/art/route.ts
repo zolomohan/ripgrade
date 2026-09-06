@@ -5,16 +5,18 @@ import { Readable } from "node:stream";
 
 import { MIME_TYPES } from "@/lib/artwork";
 import { db } from "@/lib/db";
-import { getThumb, THUMB_WIDTHS } from "@/lib/thumbs";
+import { getFullArt, getThumb, THUMB_WIDTHS } from "@/lib/thumbs";
 
 /**
  * Artwork lives on the external drive, outside `public/`, so it cannot be served
  * statically. This streams it from disk instead.
  *
- * With `?w=` it streams a cached thumbnail from the internal disk instead —
- * generated on first ask, and served even with the drive unplugged. See
- * lib/thumbs.ts. Without it, the original file as before: the detail pages
- * want full resolution, and full resolution is the drive's to give.
+ * With `?w=` it streams a cached copy from the internal disk instead — made on
+ * first ask, and served even with the drive unplugged. See lib/thumbs.ts. A
+ * width downscales; `?w=full` keeps the picture exactly as it is and caches
+ * that, which is what a backdrop asks for: it fills the window, so a re-encode
+ * would put its banding and its mush across the window too. Without `?w=` at
+ * all, the original streams off the drive as before.
  *
  * Only paths already recorded in the `artwork` table are served — not as a
  * security boundary (this app is local-only) but so a malformed query returns a
@@ -37,18 +39,22 @@ export async function GET(request: Request) {
   let type = MIME_TYPES[path.extname(target).toLowerCase()];
   if (!type) return new Response("Unsupported image type", { status: 415 });
 
-  // The file actually sent: the original, or its cached thumbnail. A thumb
-  // request that cannot be honoured — sharp choking on the file — falls back
-  // to the original rather than failing; only a missing original is a 404,
-  // and the <img> onError fallback takes over from there.
-  // Read before the thumbnail, because it is what decides whether finding the
-  // thumbnail costs a trip to the drive. See `getThumb`.
+  // The file actually sent: the original, or its cached copy. A request that
+  // cannot be honoured — sharp choking on the file, the drive gone mid-copy —
+  // falls back to the original rather than failing; only a missing original is
+  // a 404, and the <img> onError fallback takes over from there.
+  // Read before the copy, because it is what decides whether finding the copy
+  // costs a trip to the drive. See `cached` in lib/thumbs.ts.
   const version = Number(params.get("v")) || undefined;
 
   let served = target;
-  const width = Number(params.get("w"));
-  if (width && THUMB_WIDTHS.has(width)) {
-    const thumb = await getThumb(target, width, version);
+  const wanted = params.get("w");
+  if (wanted === "full") {
+    // A copy, so the type it was already going to be served as still holds.
+    const copy = await getFullArt(target, version);
+    if (copy) served = copy;
+  } else if (Number(wanted) && THUMB_WIDTHS.has(Number(wanted))) {
+    const thumb = await getThumb(target, Number(wanted), version);
     if (thumb) {
       served = thumb;
       type = "image/webp";

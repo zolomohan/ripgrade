@@ -12,11 +12,18 @@
  * alone, and even a reload is answered from the disk cache. Changing the URL is
  * what makes the new picture appear. The route ignores the parameter.
  *
- * `width` asks for the cached thumbnail instead of the full file — one of the
- * widths lib/thumbs.ts allows. Omit it for the originals the detail heroes
- * want.
+ * `width` says which cached copy to serve: one of the widths lib/thumbs.ts
+ * allows for a downscaled one, or `full` for the picture as it stands, which is
+ * what a hero asks for — cached all the same, so the drive can be away, but not
+ * re-encoded, because a backdrop is drawn at the size of the window and would
+ * wear every artefact at that size too. Omit it to stream the original off the
+ * drive itself.
  */
-export const artUrl = (filePath: string, version?: number, width?: number) =>
+export const artUrl = (
+  filePath: string,
+  version?: number,
+  width?: number | "full",
+) =>
   `/api/art?p=${encodeURIComponent(filePath)}${version ? `&v=${version}` : ""}${
     width ? `&w=${width}` : ""
   }`;

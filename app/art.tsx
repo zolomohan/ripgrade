@@ -61,11 +61,11 @@ export function Art({
    * The cached width to ask for, overriding what `size` implies.
    *
    * `size` is a TMDb bucket, and it has to stay one — it is what the fallback
-   * URL is built from. Most of the time the local width follows from it, and
-   * the table below is that. A logo is where the two come apart: it is a hero
-   * image by every measure TMDb has a name for, and it is drawn at 384 pixels
-   * beside one. Asked for at the backdrop's width it cost about as much as the
-   * original it replaced, which is a cache doing the work and not the saving.
+   * URL is built from. Most of the time the local size follows from it, and the
+   * table below is that. A logo is where the two come apart: it is a hero image
+   * by every measure TMDb has a name for, and it is drawn at 384 pixels beside
+   * one. Left to the backdrop's answer it would be cached whole, which for a
+   * 2561px title treatment is a megabyte on the wire for nothing.
    */
   thumb?: number;
   alt?: string;
@@ -75,26 +75,25 @@ export function Art({
   const [failed, setFailed] = useState(false);
 
   /*
-   * The local width asked for, from the same bucket the TMDb fallback uses —
-   * a tile drawn at w342 wants the cached thumbnail, not a full scan of the
+   * The local size asked for, from the same bucket the TMDb fallback uses — a
+   * tile drawn at w342 wants the cached thumbnail, not a full scan of the
    * original off the external drive. Roughly 2× the drawn size, which is what
    * a retina screen samples.
    *
-   * "original" used to map to nothing, on the reasoning that a hero wants the
-   * file itself and full resolution is the point of owning it. The first half
-   * is right and the second was answering a question nobody asked: what the
-   * hero wants is to be drawn, and a backdrop behind a gradient veil is not
-   * inspected at 2880 pixels. What that cost was a detail page that could not
-   * be drawn at all without the drive spun up — the one part of the app the
-   * thumbnail cache was never covering, and the part you reach by clicking a
-   * poster that came out of it.
+   * "original" is the one that is not a width. It asks for the picture whole,
+   * cached: the file as it stands, kept on the internal disk so the page draws
+   * with the drive asleep. It was a width for a while — 1920, on the reasoning
+   * that a backdrop behind a gradient is not inspected at 2880 — and what that
+   * reasoning missed is that a backdrop is drawn across the entire window,
+   * where a re-encode's banding and smearing are the size of the window as
+   * well. It looked bad, and it looked bad on the biggest thing on the page.
    *
    * The name still means original to TMDb, which is the fallback and a
    * different question: `imageUrl` takes `size` as it stands.
    */
   const thumbWidth =
     thumb ??
-    { w92: 160, w342: 640, w780: 1280, original: 1920 }[
+    ({ w92: 160, w342: 640, w780: 1280, original: "full" } as const)[
       size as "w92" | "w342" | "w780" | "original"
     ];
 

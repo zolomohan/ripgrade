@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { readdir, rename, stat, unlink } from "node:fs/promises";
+import { copyFile, readdir, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 
 import sharp from "sharp";
@@ -13,19 +13,27 @@ import { notifyJobs } from "./job-events";
 import { ended, recordRun } from "./job-history";
 
 /**
- * Downscaled artwork, cached on the internal disk.
+ * Artwork, cached on the internal disk.
  *
  * The library's artwork lives beside the films on an external drive, so before
  * this every grid tile was a full-resolution poster read off a spinning disk —
- * and with the drive unplugged, off nothing at all. A thumbnail generated once
- * and kept under `data/` makes the shelf fast from then on, and keeps showing
- * *your* chosen artwork when the drive is away rather than falling back to
- * whatever TMDb serves.
+ * and with the drive unplugged, off nothing at all. A copy made once and kept
+ * under `data/` makes the shelf fast from then on, and keeps showing *your*
+ * chosen artwork when the drive is away rather than falling back to whatever
+ * TMDb serves.
  *
- * The cache key is the source path hashed, the width, and the source file's
- * mtime — replace a poster and the next request regenerates; the stale
- * versions for that path and width are removed as the new one lands. Nothing
- * here is precious: the whole directory can be deleted and it refills itself.
+ * Two ways of copying, and the difference is what the picture is for. Anything
+ * drawn small — a tile, a poster, a title treatment — is downscaled, because a
+ * shelf asks for a hundred at once and none of them is inspected. A backdrop is
+ * copied as it stands: it is drawn across the whole window, so there is no size
+ * to save that is not size the eye gets back. See `THUMB_WIDTHS` and
+ * `getFullArt`.
+ *
+ * The cache key is the source path hashed, which kind of copy it is, and the
+ * source file's mtime — replace a poster and the next request regenerates; the
+ * stale versions for that path and kind are removed as the new one lands.
+ * Nothing here is precious: the whole directory can be deleted and it refills
+ * itself.
  */
 
 /**
@@ -41,7 +49,7 @@ import { ended, recordRun } from "./job-history";
  * That is the button you press *before* unplugging the drive.
  *
  * Turning it off costs nothing worth having. Every job here is a distinct
- * source × width, so there is little for an operation cache to hit, and each
+ * source × size, so there is little for an operation cache to hit, and each
  * result is already kept as a file — the second ask for a thumbnail never
  * reaches sharp at all. Measured over a rebuild-shaped run, on and off are
  * indistinguishable inside the run-to-run noise.
@@ -66,15 +74,16 @@ sharp.concurrency(1);
  * cache with one file per pixel. Chosen at roughly 2× the largest size each
  * bucket is drawn at, which is what a retina screen actually samples.
  *
- * 1920 is the hero's, and it is the one that is a cap rather than a doubling.
- * Backdrops and logos were served whole for a long time on the reasoning that
- * full resolution is the drive's to give — true, and it made every detail page
- * a page that could not be drawn without the drive awake. What it was giving
- * was a 2880×1773 backdrop behind a gradient and a 2561px title treatment
- * drawn at 384: about a megabyte each on the wire and thirty-four megabytes of
- * decoded bitmap in the browser, for a picture nobody inspects at native size.
+ * A backdrop is not one of them, and was: 1920 sat here as a cap rather than a
+ * doubling, and behind it every hero in the app was a re-encode. That is the
+ * one picture drawn at the size of the window, so it is also the one where a
+ * re-encode's damage is drawn at the size of the window — banding across a
+ * night sky, mush in the gradient the title sits over, and all of it at arm's
+ * length rather than in a 40mm tile. Saving a megabyte on the single image a
+ * page is mostly made of is the wrong trade. `getFullArt` below is the other
+ * one: the file itself, copied to the internal disk and served from there.
  */
-export const THUMB_WIDTHS = new Set([160, 640, 1280, 1920]);
+export const THUMB_WIDTHS = new Set([160, 640, 1280]);
 
 const CACHE_DIR = path.join(DATA_DIR, "thumbs");
 mkdirSync(CACHE_DIR, { recursive: true });
@@ -83,7 +92,7 @@ const hashOf = (filePath: string) =>
   createHash("sha1").update(filePath).digest("hex");
 
 /**
- * One thumb per source × width, with a freshness stamp in the name.
+ * One cached file per source × kind, with a freshness stamp in the name.
  *
  * Two kinds of stamp, and which one is used decides whether serving a poster
  * touches the external drive at all.
@@ -91,28 +100,88 @@ const hashOf = (filePath: string) =>
  * `v` is the artwork row's `found_at` — when the folder was last read — and it
  * arrives on the request as `?v=`, because it is already what tells a browser
  * its copy of `poster.jpeg` is a different picture now. The app has it in hand
- * before it looks at anything, so a thumbnail already made under that stamp is
+ * before it looks at anything, so a file already made under that stamp is
  * served off the internal disk without the drive being consulted.
  *
  * `m` is the source file's own mtime, for a request that carries no version.
  * It is correct and it is expensive: the mtime can only be had by asking the
- * drive, which is the whole problem — see `getThumb`.
+ * drive, which is the whole problem — see `cached`.
  *
  * Prefixed so the two cannot be confused for one another. Both are epoch
  * milliseconds and a bare number could plausibly be either, which would mean
- * serving a thumbnail that is current by one reckoning and stale by the other.
+ * serving a file that is current by one reckoning and stale by the other.
+ *
+ * `part` is what the source was turned into — a width, or `full` for a
+ * backdrop kept as it is. It is also the prefix a sweep works in, so replacing
+ * a picture never has one kind evicting another's copy of it.
  */
 const cacheName = (
   hash: string,
-  width: number,
+  part: string,
   stamp: { kind: "v" | "m"; at: number },
-) => `${hash}-w${width}-${stamp.kind}${Math.floor(stamp.at)}.webp`;
+  ext: string,
+) => `${hash}-${part}-${stamp.kind}${Math.floor(stamp.at)}${ext}`;
 
 /**
- * How many thumbnails may be made at once, however many are asked for.
+ * What a cached file is made of: the name it takes, and how it is written.
  *
- * Making one is a full-size decode of a file on the external drive, and a
- * shelf that has never been browsed asks for a hundred in the same breath.
+ * Two of them, because there are two honest answers to "keep a copy of this on
+ * the fast disk". A poster is asked for at a fraction of its size a hundred at
+ * a time, so it is resized. A backdrop is asked for whole, once, and drawn
+ * across the window — so the copy is the file.
+ */
+type Recipe = {
+  /** Its place in a cache name, and the prefix its sweep works in. */
+  part: string;
+  /** The extension the cached file carries, which is also what it is served as. */
+  ext: string;
+  /** Writes the cached file, from the source, at the given path. */
+  write: (source: string, target: string) => Promise<unknown>;
+};
+
+const resized = (width: number): Recipe => ({
+  part: `w${width}`,
+  ext: ".webp",
+  write: async (source, target) => {
+    // `rotate()` bakes in any EXIF orientation, which the <img> tag would
+    // otherwise apply twice.
+    const image = sharp(source).rotate();
+
+    /*
+     * A logo is a cut-out, and it is read as an edge rather than as a picture.
+     * Lossy compression puts its error where the contrast is, which on a title
+     * treatment is the whole of the lettering — so the one kind of artwork
+     * with transparency in it is also the one where 82 shows.
+     */
+    const { hasAlpha } = await image.metadata();
+
+    await image
+      .resize({ width, withoutEnlargement: true })
+      .webp({ quality: hasAlpha ? 92 : 82 })
+      .toFile(target);
+  },
+});
+
+/**
+ * The picture unchanged, byte for byte.
+ *
+ * The extension comes off the source because it is what the route serves the
+ * file as, and a JPEG under a `.webp` name is a picture no browser draws. The
+ * gain here is not size — there is none — it is that the hero of a page is on
+ * the internal disk, so the page draws with the drive asleep or unplugged,
+ * which is the whole reason this cache exists.
+ */
+const verbatim = (source: string): Recipe => ({
+  part: "full",
+  ext: path.extname(source).toLowerCase(),
+  write: (from, target) => copyFile(from, target),
+});
+
+/**
+ * How many cached files may be made at once, however many are asked for.
+ *
+ * Making one is a full-size read of a file on the external drive, and a shelf
+ * that has never been browsed asks for a hundred in the same breath.
  * Unthrottled, all hundred start: they contend for libvips threads, and — the
  * part that is easy to miss — they occupy libuv's file thread pool, which is
  * four threads and is the same pool every other read in the process waits on.
@@ -166,16 +235,16 @@ async function admitted<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Makes one thumbnail, and makes it once.
+ * Makes one cached file, and makes it once.
  *
  * A page draws the same poster in two places often enough to matter, and a
  * browser asks for both in the same moment. Without this, each ask is its own
- * decode of the same file, writing the same bytes to the same path — work
+ * read of the same file, writing the same bytes to the same path — work
  * doubled to produce a file that already had an author.
  */
 function generate(
+  recipe: Recipe,
   source: string,
-  width: number,
   target: string,
   prefix: string,
 ): Promise<string | null> {
@@ -183,7 +252,7 @@ function generate(
   const already = g.inFlight.get(target);
   if (already) return already;
 
-  const work = admitted(() => encode(source, width, target, prefix)).finally(
+  const work = admitted(() => write(recipe, source, target, prefix)).finally(
     () => {
       g.inFlight.delete(target);
     },
@@ -192,48 +261,33 @@ function generate(
   return work;
 }
 
-/** The encode itself, once the gate has said when. */
-async function encode(
+/** The write itself, once the gate has said when. */
+async function write(
+  recipe: Recipe,
   source: string,
-  width: number,
   target: string,
   prefix: string,
 ): Promise<string | null> {
   try {
     // Written beside its final name and renamed into place, so a request that
-    // arrives mid-write never reads half an image. `rotate()` bakes in any
-    // EXIF orientation, which the <img> tag would otherwise apply twice.
+    // arrives mid-write never reads half an image.
     const tmp = `${target}.${process.pid}.tmp`;
-    const image = sharp(source).rotate();
-
-    /*
-     * A logo is a cut-out, and it is read as an edge rather than as a picture.
-     * Lossy compression puts its error where the contrast is, which on a title
-     * treatment is the whole of the lettering — so the one kind of artwork
-     * with transparency in it is also the one where 82 shows. Costs nothing on
-     * a backdrop, which has no alpha and never takes this branch.
-     */
-    const { hasAlpha } = await image.metadata();
-
-    await image
-      .resize({ width, withoutEnlargement: true })
-      .webp({ quality: hasAlpha ? 92 : 82 })
-      .toFile(tmp);
+    await recipe.write(source, tmp);
     await rename(tmp, target);
   } catch {
     // Unreadable or unsupported image — let the caller serve the original.
     return null;
   }
 
-  // The poster changed, so every thumb made from its previous versions is
-  // now unreachable by name. Swept here, where the replacement just landed.
+  // The poster changed, so every file made from its previous versions is now
+  // unreachable by name. Swept here, where the replacement just landed.
   void sweepStale(prefix, path.basename(target));
 
   return target;
 }
 
 /**
- * The cached thumbnail for a source image, generating it on first ask.
+ * The cached file for a source image, generating it on first ask.
  *
  * Returns the path of a file that is current with the source — or, when the
  * source cannot be read at all (the drive is unplugged), whatever cached copy
@@ -254,12 +308,12 @@ async function encode(
  * navigations included. The server is doing nothing and answering nothing.
  *
  * So a request that knows its version asks the internal disk first and stops
- * there when the answer is yes. The drive is touched only to make a thumbnail
- * that does not exist yet, which is work that has to read the original anyway.
+ * there when the answer is yes. The drive is touched only to make a file that
+ * does not exist yet, which is work that has to read the original anyway.
  */
-export async function getThumb(
+async function cached(
   source: string,
-  width: number,
+  recipe: Recipe,
   /**
    * The artwork row's `found_at`, from the request's own `?v=`. Absent for a
    * caller that does not know it, which falls back to the mtime and pays the
@@ -268,14 +322,14 @@ export async function getThumb(
   version?: number,
 ): Promise<string | null> {
   const hash = hashOf(source);
-  const prefix = `${hash}-w${width}-`;
+  const prefix = `${hash}-${recipe.part}-`;
 
   // The fast path, and the common one: a shelf being browsed a second time,
   // a library that no scan has touched since. Nothing below here runs.
   if (version) {
     const versioned = path.join(
       CACHE_DIR,
-      cacheName(hash, width, { kind: "v", at: version }),
+      cacheName(hash, recipe.part, { kind: "v", at: version }, recipe.ext),
     );
     try {
       await stat(versioned);
@@ -290,7 +344,7 @@ export async function getThumb(
   try {
     mtimeMs = (await stat(source)).mtimeMs;
   } catch {
-    // The drive is not there. A stale thumb of your own artwork beats the
+    // The drive is not there. A stale copy of your own artwork beats the
     // remote fallback, and far beats an empty frame.
     return findExisting(prefix);
   }
@@ -299,7 +353,10 @@ export async function getThumb(
     ? ({ kind: "v", at: version } as const)
     : ({ kind: "m", at: mtimeMs } as const);
 
-  const target = path.join(CACHE_DIR, cacheName(hash, width, stamp));
+  const target = path.join(
+    CACHE_DIR,
+    cacheName(hash, recipe.part, stamp, recipe.ext),
+  );
   try {
     await stat(target);
     return target;
@@ -307,10 +364,26 @@ export async function getThumb(
     // Not cached yet — fall through to generate.
   }
 
-  return generate(source, width, target, prefix);
+  return generate(recipe, source, target, prefix);
 }
 
-/** Any cached thumb for this source and width, freshness unknown. */
+/** A downscaled copy at one of `THUMB_WIDTHS`, for tiles, posters and logos. */
+export const getThumb = (source: string, width: number, version?: number) =>
+  cached(source, resized(width), version);
+
+/**
+ * The picture itself, on the internal disk — what a hero is served from.
+ *
+ * Same cache and same freshness rules as a thumbnail, and the same reason for
+ * existing: the file is on a drive that may be asleep or absent, and a page
+ * should not depend on it to draw. What is different is that nothing is done
+ * to the picture on the way through, because there is nothing to be gained by
+ * doing it — a backdrop is drawn full-width, and every artefact would be too.
+ */
+export const getFullArt = (source: string, version?: number) =>
+  cached(source, verbatim(source), version);
+
+/** Any cached file for this source and kind, freshness unknown. */
 async function findExisting(prefix: string): Promise<string | null> {
   try {
     const entries = await readdir(CACHE_DIR);
@@ -392,14 +465,14 @@ const REBUILD_CONCURRENCY = 3;
  * It reads every poster in the library off the external drive, which on a
  * spinning disk is minutes rather than seconds — long enough that running it
  * silently behind a button that says "Rebuilding…" left no way to tell a slow
- * pass from a stuck one, and no way to stop it. Counted in thumbnails rather
- * than posters, because that is the unit of work: three widths each.
+ * pass from a stuck one, and no way to stop it. Counted in cached files rather
+ * than posters, because that is the unit of work.
  */
 export type ThumbJob = {
   status: "idle" | "running" | "done" | "cancelled" | "error";
   total: number;
   done: number;
-  /** Thumbnails now on disk, and sources sharp could not read. */
+  /** Copies now on disk, and sources that could not be read. */
   ready: number;
   failed: number;
   /** The folder being read — a film or show name, not `poster.jpeg`. */
@@ -496,13 +569,17 @@ export function startThumbRebuild(): ThumbJob {
       }[];
 
       /*
-       * Each kind at the widths it is actually asked for, rather than every
-       * kind at every width. A backdrop has no tile to be drawn in and a
-       * poster has no hero, so generating the cross product would triple the
-       * pass and the cache to make files nothing will ever request.
+       * Each kind at the sizes it is actually asked for, rather than every kind
+       * at every width. A backdrop has no tile to be drawn in and a poster has
+       * no hero, so generating the cross product would triple the pass and the
+       * cache to make files nothing will ever request.
+       *
+       * `undefined` is the backdrop's size, and means the picture whole — the
+       * hero is served from a straight copy rather than a re-encode, so this
+       * pass makes the same copy the page will ask for. See `getFullArt`.
        */
       const POSTER_WIDTHS = [160, 640, 1280];
-      const BACKDROP_WIDTHS = [1920];
+      const BACKDROP_WIDTHS = [undefined];
       // A logo is drawn at 384 across beside a backdrop that fills the window;
       // see `thumb` in app/art.tsx for why the two part company here.
       const LOGO_WIDTHS = [1280];
@@ -543,7 +620,9 @@ export function startThumbRebuild(): ThumbJob {
             current: path.basename(path.dirname(job.source)),
           });
 
-          const made = await getThumb(job.source, job.width, job.version);
+          const made = await (job.width === undefined
+            ? getFullArt(job.source, job.version)
+            : getThumb(job.source, job.width, job.version));
           setJob({
             ...currentJob(),
             done: currentJob().done + 1,
