@@ -11,7 +11,8 @@
     "vendor": "./scripts/vendor.sh && ./scripts/vendor-check.sh",
     "app": "./scripts/build-app.sh && tauri build",
     "tauri": "tauri",
-    "app:dev": "./scripts/dev-app.sh"
+    "app:dev": "./scripts/dev-app.sh",
+    "release": "./scripts/release.sh"
   },
   "dependencies": {
     "better-sqlite3": "^12.11.1",

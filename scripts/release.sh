@@ -32,6 +32,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 APP="$ROOT/src-tauri/target/release/bundle/macos/Ripgrade.app"
+INSTALLED="/Applications/Ripgrade.app"
 
 say()  { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 ok()   { printf '  \033[32mok\033[0m    %s\n' "$1"; }
@@ -42,11 +43,11 @@ FAILED=0
 say "before building"
 
 if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
-  bad "APPLE_SIGNING_IDENTITY is not set — the build would be ad-hoc signed and Gatekeeper would refuse it"
+  warn "APPLE_SIGNING_IDENTITY is not set. The build will be ad-hoc signed, which"
+  warn "runs perfectly well on this machine and is refused on every other one."
   echo
-  echo "  Identities on this machine:"
+  echo "  Identities available:"
   security find-identity -v -p codesigning | sed 's/^/  /'
-  exit 1
 fi
 
 case "$APPLE_SIGNING_IDENTITY" in
@@ -100,6 +101,40 @@ xcrun stapler validate "$APP" >/dev/null 2>&1 \
   && ok "notarization ticket is stapled — this opens offline" \
   || warn "no stapled ticket: not notarized, or notarization did not finish"
 
+say "installing into /Applications"
+
+# Quit first. Replacing a bundle while it runs leaves the old code mapped and
+# the sidecar orphaned — a Node server holding a port and a database lock with
+# no window attached, which is the same shape of failure the host's signal
+# handlers exist to prevent.
+if pgrep -f "$INSTALLED/Contents/MacOS" >/dev/null 2>&1; then
+  osascript -e 'quit app "Ripgrade"' >/dev/null 2>&1 || true
+  for _ in $(seq 1 20); do
+    pgrep -f "$INSTALLED/Contents/MacOS" >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+  pkill -f "$INSTALLED/Contents/MacOS" 2>/dev/null || true
+  ok "quit the running copy"
+fi
+
+# Removed rather than copied over. Copying onto a bundle merges with it, so
+# files the new build dropped stay behind and the signature no longer describes
+# what is on disk.
+rm -rf "$INSTALLED"
+
+# `ditto` rather than `cp -R`: cp does not carry extended attributes, and the
+# code signature lives in them for every nested binary. A cp-installed bundle
+# fails its own verification.
+ditto "$APP" "$INSTALLED"
+
+codesign --verify --deep --strict "$INSTALLED" 2>/dev/null \
+  && ok "installed, and the seal still validates: $INSTALLED" \
+  || bad "the copy in /Applications does not verify"
+
+# Nothing downloaded it, so nothing should have marked it. Cleared anyway, since
+# a stray quarantine flag on a locally built app is pure friction.
+xattr -dr com.apple.quarantine "$INSTALLED" 2>/dev/null || true
+
 say "the only test that speaks for other people's machines"
 verdict="$(spctl -a -vvv -t exec "$APP" 2>&1 || true)"
 case "$verdict" in
@@ -108,12 +143,14 @@ case "$verdict" in
   ;;
   *)
   origin="$(printf '%s' "$verdict" | grep -o 'origin=.*' || true)"
-  bad "Gatekeeper rejects it. ${origin:-no origin reported}"
+  warn "Gatekeeper rejects it. ${origin:-no origin reported}"
+  warn "The copy in /Applications runs regardless — this is about other machines."
   echo "        A person opening this gets a blocked dialog, and on Sequoia and later"
   echo "        the only way through is System Settings > Privacy & Security > Open Anyway."
   ;;
 esac
 
 echo
-[ "$FAILED" = 0 ] && { printf '\033[32mReady to hand to somebody.\033[0m\n\n'; exit 0; }
-printf '\033[31mNot ready.\033[0m\n\n'; exit 1
+[ "$FAILED" = 0 ] || { printf '\033[31mSomething above failed.\033[0m\n\n'; exit 1; }
+printf '\033[32mInstalled.\033[0m Open it from /Applications.\n\n'
+exit 0
