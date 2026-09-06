@@ -1,5 +1,7 @@
 import type { CSSProperties } from "react";
 
+import { ScoreCount } from "@/app/count-up";
+
 /** One size for both rings — the two scores are peers, not headline and aside. */
 const RING_BOX = "h-28 w-28";
 
@@ -73,15 +75,12 @@ export function ScoreRing({
         />
       </svg>
       <div className="absolute text-center">
-        {/* The figure counts up with the arc. It is drawn by a CSS counter, so
-            the thing being animated is a number rather than a string — which
-            means it is generated content, and no use to a screen reader. The
-            real score sits beside it, read rather than watched. */}
-        <span
-          aria-hidden
-          style={{ "--count": score } as CSSProperties}
-          className="score-count inline-block min-w-[2ch] font-score text-3xl font-semibold tabular-nums"
-        />
+        {/* The figure counts up with the arc, on the same clock but not by the
+            same means: the arc is a CSS animation and the figure is counted in
+            JavaScript, because WebKit will not re-read a CSS counter while the
+            property feeding it animates. See `ScoreCount`. The real score sits
+            beside it, read rather than watched. */}
+        <ScoreCount score={score} />
         <span className="sr-only">{score}</span>
         <span className="block text-[8px] tracking-widest uppercase opacity-50">
           {caption}

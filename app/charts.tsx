@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
+import { useCountUp } from "@/app/count-up";
 import { count, size } from "@/app/format";
 import { stagger } from "@/app/stagger";
 import type { Slice } from "@/lib/stats";
@@ -68,64 +67,6 @@ export function Card({
       {children}
     </section>
   );
-}
-
-/** The rings' own clock, from globals.css: --score-fill and the mount delay. */
-const FILL_MS = 1400;
-const DELAY_MS = 217; // calc(var(--morph) * 0.35), the beat the rings wait
-
-/**
- * cubic-bezier(0.25, 0.55, 0.35, 1) — the same curve `--score-ease` runs.
- *
- * Solved here rather than left to CSS because these figures carry commas,
- * decimals and units, which `counter()` cannot draw: the number has to be
- * formatted on every frame, so the frames have to be ours.
- */
-function ease(x: number): number {
-  const cx = 3 * 0.25;
-  const bx = 3 * (0.35 - 0.25) - cx;
-  const ax = 1 - cx - bx;
-  const cy = 3 * 0.55;
-  const by = 3 * (1 - 0.55) - cy;
-  const ay = 1 - cy - by;
-
-  // Newton–Raphson on the curve's x(t), then y at that t.
-  let t = x;
-  for (let i = 0; i < 5; i++) {
-    const xt = ((ax * t + bx) * t + cx) * t - x;
-    const dx = (3 * ax * t + 2 * bx) * t + cx;
-    if (Math.abs(xt) < 1e-4 || dx === 0) break;
-    t -= xt / dx;
-  }
-  return ((ay * t + by) * t + cy) * t;
-}
-
-/** A figure counted up from nothing, exactly as a score ring's is. */
-export function useCountUp(target: number): number {
-  const [shown, setShown] = useState(0);
-
-  useEffect(() => {
-    // Without motion the figure simply is its value, as the rings' is.
-    const reduce = window.matchMedia(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-
-    let frame: number;
-    const start = performance.now() + DELAY_MS;
-    const tick = (now: number) => {
-      const t = (now - start) / FILL_MS;
-      if (reduce || t >= 1) {
-        setShown(target);
-        return;
-      }
-      setShown(t <= 0 ? 0 : target * ease(t));
-      frame = requestAnimationFrame(tick);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
-  }, [target]);
-
-  return shown;
 }
 
 /**

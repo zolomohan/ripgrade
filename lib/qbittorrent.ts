@@ -163,7 +163,15 @@ function unreachable(config: QbConfig, err: unknown): QbError {
  */
 async function request(
   path: string,
-  init: { method?: "GET" | "POST"; body?: FormData | string } = {},
+  init: {
+    method?: "GET" | "POST";
+    body?: FormData | string;
+    /**
+     * Statuses to hand back rather than throw on, for the one caller that can
+     * say something better about them than the number can.
+     */
+    allow?: number[];
+  } = {},
   retried = false,
 ): Promise<Response> {
   const config = getQbConfig();
@@ -202,8 +210,14 @@ async function request(
       "qBittorrent wants a login. Add the WebUI username and password on the Settings page.",
     );
   }
-  if (!response.ok) {
-    throw new QbError(`qBittorrent answered ${response.status} on ${path}.`);
+  if (!response.ok && !init.allow?.includes(response.status)) {
+    // qBittorrent explains itself in the body — "Cannot create target
+    // directory" and the like. A bare status sends you to the API reference to
+    // find out what the app was already told.
+    const said = (await response.text().catch(() => "")).trim().slice(0, 200);
+    throw new QbError(
+      `qBittorrent answered ${response.status} on ${path}${said ? ` — ${said}` : ""}.`,
+    );
   }
 
   return response;
@@ -285,6 +299,42 @@ export type FilmContext = {
  */
 export type DownloadSource = "upgrade" | "wishlist";
 
+/**
+ * Why an add was refused, in a client that will not say.
+ *
+ * qBittorrent has two ways of refusing and neither carries a reason: 4.x
+ * answers 200 with the word `Fails.`, 5.1 and later a bare 409 whose body is
+ * the name of the status. So the reason has to be worked out from here, and by
+ * far the commonest one is that the client is already holding this infohash. A
+ * duplicate is dropped on the floor, and the app that sent it gets a number.
+ *
+ * A duplicate the client is still working on is not a failure at all: the
+ * release is on its way, which is the whole of what the button asked for, so
+ * the send stands and gets logged like any other. One whose files have gone —
+ * the state a download falls into when its folder is moved or emptied out from
+ * under it, which is where every finished transfer ends up once the library
+ * has taken the payload — is a dead entry squatting on the hash. Nothing sent
+ * from here will move it, so that is the sentence to hand back.
+ *
+ * Returns the error to raise, or nothing where the refusal was the client
+ * telling us it is already doing the thing.
+ */
+async function refusal(hash?: string): Promise<string | undefined> {
+  // Only a hex infohash can be looked up; the base32 form some older magnets
+  // carry is not what `hashes=` matches on.
+  const existing = /^[0-9a-f]{40,64}$/.test(hash ?? "")
+    ? await findTorrent(hash!).catch(() => undefined)
+    : undefined;
+
+  if (!existing) {
+    return "qBittorrent refused the torrent — check that the magnet is whole and that the destination can be written to.";
+  }
+  if (existing.state === "missingFiles" || existing.state === "error") {
+    return `qBittorrent is already holding this release as “${existing.name}”, and the files it left are gone. Remove that torrent in qBittorrent, then send this again.`;
+  }
+  return undefined;
+}
+
 /** Hands a magnet over, into this app's own category — and into the log. */
 export async function addMagnet(
   magnet: string,
@@ -308,18 +358,23 @@ export async function addMagnet(
     body.set("autoTMM", "false");
   }
 
+  // Read before the send, because a refusal is answered by asking what the
+  // client already has under this hash. See `refusal`.
+  const { hash, name } = parseMagnet(magnet);
+
   const response = await request("/api/v2/torrents/add", {
     method: "POST",
     body,
+    allow: [409],
   });
   const text = (await response.text()).trim();
-  if (text === "Fails.") {
-    throw new QbError("qBittorrent refused the torrent.");
+  if (response.status === 409 || text === "Fails.") {
+    const reason = await refusal(hash);
+    if (reason) throw new QbError(reason);
   }
 
-  // Logged only after qBittorrent accepted, keyed by the hash the magnet
-  // itself carries — the add API returns nothing to key on.
-  const { hash, name } = parseMagnet(magnet);
+  // Logged only once qBittorrent has it, keyed by the hash the magnet itself
+  // carries — the add API returns nothing to key on.
   if (hash) {
     // Asked for again, so it is no longer something you are finished looking
     // at — see `forgetDownload`. Cleared before the insert, since the row this
@@ -382,13 +437,18 @@ async function torrentAction(
 export const isHalted = (state: string) =>
   state.startsWith("paused") || state.startsWith("stopped");
 
+/** The torrent the client holds under a hash, if it holds one at all. */
+async function findTorrent(hash: string): Promise<QbTorrent | undefined> {
+  const response = await request(`/api/v2/torrents/info?hashes=${hash}`);
+  const [torrent] = (await response.json()) as QbTorrent[];
+  return torrent;
+}
+
 /** One torrent's state, or undefined once the client no longer has it. */
 export async function getTorrentState(
   hash: string,
 ): Promise<string | undefined> {
-  const response = await request(`/api/v2/torrents/info?hashes=${hash}`);
-  const [torrent] = (await response.json()) as QbTorrent[];
-  return torrent?.state;
+  return (await findTorrent(hash))?.state;
 }
 
 /**

@@ -42,20 +42,26 @@ FAILED=0
 
 say "before building"
 
-if [ -z "${APPLE_SIGNING_IDENTITY:-}" ]; then
+# Read once, with a default, and referred to by that name from here on. Under
+# `set -u` an unset variable is a fatal error rather than an empty string, so a
+# bare "$APPLE_SIGNING_IDENTITY" below the check would kill the script on the
+# exact path the check exists to allow.
+IDENTITY="${APPLE_SIGNING_IDENTITY:-}"
+
+if [ -z "$IDENTITY" ]; then
   warn "APPLE_SIGNING_IDENTITY is not set. The build will be ad-hoc signed, which"
   warn "runs perfectly well on this machine and is refused on every other one."
   echo
   echo "  Identities available:"
   security find-identity -v -p codesigning | sed 's/^/  /'
+else
+  case "$IDENTITY" in
+    "Developer ID Application:"*) ok "identity is a Developer ID" ;;
+    *) warn "identity \"$IDENTITY\" is not a Developer ID Application certificate."
+       warn "The build will complete and the app will run, but Gatekeeper will reject it"
+       warn "on any machine that did not build it. Useful for testing the pipeline; not for release." ;;
+  esac
 fi
-
-case "$APPLE_SIGNING_IDENTITY" in
-  "Developer ID Application:"*) ok "identity is a Developer ID" ;;
-  *) warn "identity \"$APPLE_SIGNING_IDENTITY\" is not a Developer ID Application certificate."
-     warn "The build will complete and the app will run, but Gatekeeper will reject it"
-     warn "on any machine that did not build it. Useful for testing the pipeline; not for release." ;;
-esac
 
 if [ -n "${APPLE_KEYCHAIN_PROFILE:-}" ]; then
   ok "notarizing with keychain profile \"$APPLE_KEYCHAIN_PROFILE\""

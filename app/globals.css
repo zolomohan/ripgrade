@@ -1546,47 +1546,34 @@ body {
   }
 
   /*
-   * The ring fills to the score and the figure counts to it, together and over
-   * the same span, because they are two readings of one number. Started as the
-   * poster lands: the score is what the page is for, and it should be the last
-   * thing to finish arriving.
+   * The ring fills to the score as the poster lands: the score is what the page
+   * is for, and it should be the last thing to finish arriving. The figure in
+   * the middle counts to the same number over the same span, but is drawn by
+   * `ScoreCount` rather than from here — this clock is the one it copies, so
+   * `--score-fill`, `--score-ease` and the delay below are all repeated in
+   * app/count-up.tsx, which says why.
    */
-  .score-arc,
-  .score-count {
-    animation: var(--score-fill) var(--score-ease) calc(var(--morph) * 0.35)
-      backwards;
+  .score-arc {
+    animation: score-arc var(--score-fill) var(--score-ease)
+      calc(var(--morph) * 0.35) backwards;
   }
 
   /*
    * And afterwards, a change is travelled rather than replayed.
    *
-   * Arriving at the page, the ring is drawn from empty and the figure counts up
-   * from nothing — the score is what the page is for, and it should be watched
+   * Arriving at the page, the ring is drawn from empty — it should be watched
    * arriving. Changing seasons is a different event: the card is already
    * showing a number, and starting it again from zero says the whole thing has
-   * just loaded. So the same properties also carry a transition, which the
-   * mount animation overrides while it runs and which takes over once it has
-   * finished. `--count` is transitionable for the same reason it is animatable
-   * — it is a registered <integer>.
+   * just loaded. So the property also carries a transition, which the mount
+   * animation overrides while it runs and which takes over once it has
+   * finished. `useCountUp` makes the same distinction for the figure.
    */
   .score-arc {
     transition: stroke-dashoffset var(--score-fill) var(--score-ease);
   }
 
-  .score-count {
-    transition: --count var(--score-fill) var(--score-ease);
-  }
-
   .score-bar {
     transition: width var(--score-fill) var(--score-ease);
-  }
-
-  .score-arc {
-    animation-name: score-arc;
-  }
-
-  .score-count {
-    animation-name: score-count;
   }
 
   /*
@@ -1610,38 +1597,9 @@ body {
   }
 }
 
-/*
- * Registered so it can be animated at all: a plain custom property is a string
- * to the browser and jumps from one value to the next, while an <integer> can
- * be interpolated — which is the whole trick behind a counting number.
- */
-@property --count {
-  syntax: "<integer>";
-  initial-value: 0;
-  inherits: false;
-}
-
-/*
- * Outside the reduced-motion guard: this is what renders the figure at all, and
- * without motion it simply renders the final one.
- */
-.score-count {
-  counter-reset: score var(--count, 0);
-}
-
-.score-count::after {
-  content: counter(score);
-}
-
 @keyframes score-arc {
   from {
     stroke-dashoffset: var(--ring);
-  }
-}
-
-@keyframes score-count {
-  from {
-    --count: 0;
   }
 }
 
