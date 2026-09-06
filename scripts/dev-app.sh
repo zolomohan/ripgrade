@@ -66,7 +66,18 @@ echo "  data:  $RIPGRADE_DATA_DIR"
 echo "  tools: $(command -v mkvmerge)"
 echo "  url:   $DEV_URL"
 
-(cd "$ROOT" && npm run dev -- --port "$PORT") &
+# `--hostname 127.0.0.1`, and it is the whole reason the window works.
+#
+# Next's dev server refuses HMR WebSocket upgrades whose Origin is not the
+# hostname it was started on, and it starts on `localhost`. Serving the page at
+# 127.0.0.1 — which the drag capability requires — therefore gave every page
+# load an Origin the server dropped. That would be a missing hot reload and
+# nothing else, except that `createWebSocket` is called from inside `hydrate()`:
+# it throws, hydration never completes, and the app sits behind its own splash
+# overlay forever, because `SplashDone` is the client component that lifts it.
+#
+# One flag. It cost most of an evening to find, so it is written down here.
+(cd "$ROOT" && npm run dev -- --hostname 127.0.0.1 --port "$PORT") &
 DEV_PID=$!
 
 # Both halves go together. Killing the shell that started them should not leave
