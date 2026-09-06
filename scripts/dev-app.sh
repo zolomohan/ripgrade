@@ -25,7 +25,12 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PORT="${PORT:-3000}"
+# 3939, because 3000 belongs to `next dev` — docker-compose.yml says so in as
+# many words, and gives the container 6969 for the same reason. This is the
+# third thing that wants a port and the third to be given one of its own, so
+# that the tab you are editing in, the container holding your library, and the
+# window you are testing the app in can all be open at once.
+PORT="${PORT:-3939}"
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
