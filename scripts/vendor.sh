@@ -67,6 +67,8 @@ tar -xzf "$CACHE/node-v${NODE_VERSION}-darwin-arm64.tar.gz" -C "$VENDOR/node" \
     --strip-components=1 "node-v${NODE_VERSION}-darwin-arm64/bin/node"
 cp "$VENDOR/node/bin/node" "$BIN/node"
 rm -rf "$VENDOR/node"
+tar -xzOf "$CACHE/node-v${NODE_VERSION}-darwin-arm64.tar.gz" \
+    "node-v${NODE_VERSION}-darwin-arm64/LICENSE" > "$VENDOR/licenses/node.LICENSE"
 
 # --- dovi_tool --------------------------------------------------------------
 # A static Rust binary linking nothing outside /usr/lib, and the only one of the
@@ -78,6 +80,10 @@ fetch "https://github.com/quietvoid/dovi_tool/releases/download/${DOVI_TOOL_VERS
 rm -rf "$CACHE/dovi_tool-x" && unzip -oq "$CACHE/dovi_tool-${DOVI_TOOL_VERSION}.zip" -d "$CACHE/dovi_tool-x"
 find "$CACHE/dovi_tool-x" -type f -name dovi_tool -exec cp {} "$BIN/dovi_tool" \;
 chmod +x "$BIN/dovi_tool"
+# The release zip is the binary and nothing else, so the licence comes from the
+# repository. MIT, and short.
+fetch "https://raw.githubusercontent.com/quietvoid/dovi_tool/main/LICENSE" "dovi_tool.LICENSE"
+cp "$CACHE/dovi_tool.LICENSE" "$VENDOR/licenses/dovi_tool.LICENSE"
 
 # --- ffmpeg -----------------------------------------------------------------
 # Used only to demux: `-c copy -f hevc` in lib/dovi.ts, and the same plus
@@ -143,6 +149,12 @@ tar -xzf "$CACHE/cpython-${PYTHON_VERSION}.tar.gz" -C "$VENDOR/python" --strip-c
 fetch "https://github.com/cryptochrome/dovi_convert/releases/download/v${DOVI_CONVERT_VERSION}/dovi_convert.py" \
       "dovi_convert-${DOVI_CONVERT_VERSION}.py"
 cp "$CACHE/dovi_convert-${DOVI_CONVERT_VERSION}.py" "$VENDOR/dovi_convert/dovi_convert.py"
+
+# dovi_convert is GPLv3 — its own header says so — and the release asset is the
+# single .py, so this comes from the repository as well.
+fetch "https://raw.githubusercontent.com/cryptochrome/dovi_convert/main/LICENSE" "dovi_convert.LICENSE"
+cp "$CACHE/dovi_convert.LICENSE" "$VENDOR/licenses/dovi_convert.LICENSE"
+cp "$VENDOR/python/lib/python3.13/LICENSE.txt" "$VENDOR/licenses/python.LICENSE"
 
 # The shebang upstream ships names an interpreter that will not exist on the
 # target machine, and lib/convert.ts spawns this by bare name. Same wrapper the

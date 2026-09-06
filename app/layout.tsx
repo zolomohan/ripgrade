@@ -20,6 +20,7 @@ import "glaceui/styles.css";
 import "./globals.css";
 import { getStripJob } from "@/lib/audio-strip";
 import { backdropAttribute } from "@/lib/backdrop";
+import { IS_DESKTOP } from "@/lib/desktop";
 import { themeAttribute } from "@/lib/theme";
 import { getConvertJob } from "@/lib/convert";
 import { getDoviJob } from "@/lib/dovi";
@@ -254,7 +255,16 @@ export default async function RootLayout({
     >
       <body className="min-h-full">
         <Splash />
-        <ServiceWorker />
+        {/*
+          Not in the app. A service worker exists to put an honest page in the
+          window when the server cannot be reached and to make a browser treat
+          this as installable — and inside Ripgrade.app the server is a child
+          process on the same machine, so it is reachable exactly as often as
+          the window is open, and there is nothing to install it into. What it
+          would still do is cache assets across an update, which is a stale-page
+          bug waiting for the first new version.
+        */}
+        {!IS_DESKTOP && <ServiceWorker />}
         <RememberListing />
         <Glow />
         <GlassProvider tuning={glass}>

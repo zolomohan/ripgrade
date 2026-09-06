@@ -14,6 +14,12 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Local database plus compiled test output — not source.
     "data/**",
+    // The macOS app: seven fetched binaries and their trees, the assembled
+    // bundle, and Rust build output. Somebody else's JavaScript ships inside
+    // Python and Node, and it is not this project's to have opinions about.
+    "vendor/**",
+    "dist/**",
+    "src-tauri/target/**",
   ]),
 ]);
 

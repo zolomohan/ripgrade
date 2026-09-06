@@ -31,9 +31,12 @@ import { QueueDiscOnly, QueueThreshold } from "./queue-threshold";
 import { TempFolder } from "./temp-folder";
 import { Thumbs } from "./thumbs";
 import { SettingsTabs } from "./settings-tabs";
+import { Licences } from "./licences";
 import { SettingRow } from "./parts";
 import { Tmdb } from "./tmdb";
 import { DEFAULT_ROOT } from "@/lib/browse";
+import { IS_DESKTOP } from "@/lib/desktop";
+import { BUNDLED_TOOLS, readLicence } from "@/lib/licences";
 import { glassSummary } from "@/lib/glass";
 
 export const metadata = { title: "Settings — Ripgrade" };
@@ -74,6 +77,17 @@ function Setting({
 
 export default async function SettingsPage() {
   const roots = await getLibraryFolders();
+  // Read only where there is something to read: the container installs its
+  // tools from its own package manager and redistributes none of them, so the
+  // tab it would fill does not exist there.
+  const licences = IS_DESKTOP
+    ? await Promise.all(
+        BUNDLED_TOOLS.map(async (tool) => ({
+          ...tool,
+          text: await readLicence(tool),
+        })),
+      )
+    : [];
   const tempDir = await getConvertTempDir();
   const keepingEl = await getKeepEnhancementLayer();
   const jackett = await getJackettStatus();
@@ -174,6 +188,21 @@ export default async function SettingsPage() {
             blurb: "How the app is drawn. None of it changes what it does.",
             settings: <Themes />,
           },
+          // Last, and only in the app. It is the one group that is not a
+          // setting at all — nothing in it can be changed — but it is about
+          // this copy of the app rather than about the library, which is what
+          // the tab beside it is, and there is nowhere else it belongs.
+          ...(IS_DESKTOP
+            ? [
+                {
+                  key: "licences",
+                  label: "Licences",
+                  blurb:
+                    "The tools Ripgrade carries, and what they are licensed under.",
+                  settings: <Licences tools={licences} />,
+                },
+              ]
+            : []),
         ]}
       />
     </main>

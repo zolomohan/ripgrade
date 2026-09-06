@@ -103,6 +103,12 @@ RIPGRADE_DATA_DIR="${RIPGRADE_DATA_DIR:-$HOME/Library/Application Support/Ripgra
 export RIPGRADE_DATA_DIR
 mkdir -p "$RIPGRADE_DATA_DIR"
 
+# The same two the Tauri host sets, so this tree behaves like the bundle rather
+# than like a development checkout. See lib/desktop.ts and lib/licences.ts.
+RIPGRADE_DESKTOP=1
+RIPGRADE_LICENSES_DIR="$HERE/licenses"
+export RIPGRADE_DESKTOP RIPGRADE_LICENSES_DIR
+
 # 3. The port, asked for rather than assumed. Docker fixes 3000 inside and maps
 #    6969 outside; an app can assume neither is free. Bound to 127.0.0.1, not
 #    0.0.0.0 — the container binds wide on purpose so a NAS install is reachable

@@ -105,6 +105,15 @@ fn spawn_server(resources: &PathBuf, data_dir: &PathBuf, port: u16) -> std::io::
         // the local network without them asking.
         .env("HOSTNAME", "127.0.0.1")
         .env("NODE_ENV", "production")
+        // Read by lib/desktop.ts. Set here and nowhere else: a container does
+        // not set it and neither does `next dev`, so the few places that behave
+        // differently inside the app can tell where they are.
+        .env("RIPGRADE_DESKTOP", "1")
+        // The seven licence texts, which only the bundle owes anybody — see
+        // lib/licences.ts. Named rather than derived, so that moving the payload
+        // is one edit here instead of a relative path guessed at from wherever
+        // the server happens to have chdir'd to.
+        .env("RIPGRADE_LICENSES_DIR", resources.join("licenses"))
         // Closed rather than inherited. ffmpeg reads stdin for keyboard control
         // unless told not to, and lib/convert.ts spawns with `stdio: ignore` for
         // the same reason; a server handed a terminal it never reads is a
