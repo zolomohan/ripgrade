@@ -1,1 +1,1 @@
-{}
+{"drag":{"identifier":"drag","description":"Lets the page move and zoom the window, which the overlaid title bar can no longer do for itself. The two permissions below are the whole of what the page is trusted with. The URL carries a wildcard because the sidecar's port is chosen at launch; it is still the loopback, which nothing off this machine can reach.","remote":{"urls":["http://127.0.0.1:*"]},"local":true,"windows":["main"],"permissions":["core:window:allow-start-dragging","core:window:allow-internal-toggle-maximize"]}}

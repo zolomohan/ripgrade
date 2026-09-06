@@ -3669,3 +3669,34 @@ html {
  * up there it wants `-webkit-app-region: no-drag`, or it will move the window
  * instead of being pressed.
  */
+
+/*
+ * Text is not selected in this app.
+ *
+ * It reads as a program rather than as a document, and a program's labels are
+ * not things you drag a highlight across: the rail, a shelf of posters, the
+ * numbers on a score. Dragging over any of them used to leave a blue smear and,
+ * inside the macOS window, a drag that began on a poster and ended on the
+ * backdrop selected half the page on the way past.
+ *
+ * The exceptions are the places where text is the thing being worked on rather
+ * than read — a field you type a path into, a licence you might want to quote —
+ * and they are named rather than left to inheritance, because `user-select` is
+ * inherited and a blanket `none` on `body` would take the caret out of every
+ * input in the app.
+ */
+* {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable],
+[contenteditable] *,
+pre,
+code {
+  -webkit-user-select: text;
+  user-select: text;
+}

@@ -21,6 +21,7 @@ import "./globals.css";
 import { getStripJob } from "@/lib/audio-strip";
 import { backdropAttribute } from "@/lib/backdrop";
 import { IS_DESKTOP } from "@/lib/desktop";
+import { TitleBarDrag } from "./titlebar";
 import { themeAttribute } from "@/lib/theme";
 import { getConvertJob } from "@/lib/convert";
 import { getDoviJob } from "@/lib/dovi";
@@ -263,6 +264,7 @@ export default async function RootLayout({
       className={`${inter.variable} ${display.variable} ${mono.variable} ${logo.variable} ${score.variable} h-full antialiased`}
     >
       <body className="min-h-full">
+        <TitleBarDrag />
         <Splash />
         {/*
           Not in the app. A service worker exists to put an honest page in the
