@@ -526,9 +526,12 @@ body {
  * subtract.
  *
  * `overflow: visible` on the box above is what lets a window-tall picture live
- * in a 36rem-tall parent; the column's horizontal clip absorbs the few pixels
- * `100vw` overshoots by, the scrollbar gutter being held open — the same
- * arithmetic the full-bleed shelves rely on.
+ * in a 36rem-tall parent; the column's horizontal clip absorbs whatever `100vw`
+ * overshoots by — the same arithmetic the full-bleed shelves rely on. That used
+ * to be the scrollbar gutter this app held open for itself, and with overlay
+ * scrollbars there is usually nothing left to absorb; the clip stays because a
+ * classic scrollbar is a system setting away and a shelf must not be the thing
+ * that discovers it.
  */
 :root[data-backdrop="scrolling"] .hero-art,
 :root[data-backdrop="scrolling"] .hero-veil {
@@ -2784,61 +2787,37 @@ body {
 }
 
 /*
- * Scrollbars in the app's own colours.
+ * Scrollbars that take no room and leave nothing behind.
  *
- * The default pair is a light grey trough and a dark thumb, which on a near
- * black page is the brightest thing on screen — every scrolling panel drew a
- * bright stripe down its edge. This is the same treatment as the borders: the
- * thumb is the line colour, the trough is nothing at all, and both track the
- * light and dark themes because they are built from the same tokens.
+ * This used to style `::-webkit-scrollbar` into a slim pill on a transparent
+ * trough, which looked right and cost more than it was worth: declaring that
+ * pseudo-element is precisely what opts WebKit out of the overlay scrollbars
+ * macOS draws and into the classic kind, which occupy real width for as long as
+ * the page exists. Every panel then held a 10px channel open whether or not
+ * there was anything to scroll, and `scrollbar-gutter: stable` had to be added
+ * on top so that opening a dialog — which locks the page and takes the bar away
+ * — did not shift the whole layout sideways.
  *
- * `scrollbar-width: thin` is the standard property and does the work in
- * Firefox; the `::-webkit-` rules are what Chrome and Safari read. Both are
- * declared because neither covers every browser this might be opened in.
+ * Both of those were treatments for a condition the first rule caused. Left
+ * alone, macOS gives an overlay scrollbar: no width in the layout, no trough at
+ * all, and it fades out when you stop scrolling. That is what was wanted in the
+ * first place.
+ *
+ * What survives is the pair of standard properties. They tint and thin the
+ * scrollbar without forcing it to be a classic one — `scrollbar-color` is what
+ * keeps the thumb the app's line colour rather than the default dark bar that
+ * was the brightest thing on a near-black page, and the `transparent` half of
+ * it is the track. Firefox reads both; Safari 18 and Chrome read them too and
+ * apply them to the overlay.
+ *
+ * The gutter going away also makes the full-bleed arithmetic honest. `100vw` no
+ * longer overshoots by a channel this app was holding open for itself — see
+ * `overflow-x-clip` on the column in app/layout.tsx, which was absorbing
+ * exactly that.
  */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
-}
-
-/*
- * The gutter is reserved whether or not a scrollbar is in it.
- *
- * A dialog locks the page behind it, which takes the scrollbar away, and a
- * styled scrollbar occupies real width — so the whole page used to jump sideways
- * on open and back on close. Holding the space means nothing moves. macOS hides
- * its overlay scrollbars until you scroll, but styling them above opts this app
- * into the classic kind that takes up room, so the gutter has to be kept.
- */
-html {
-  scrollbar-gutter: stable;
-}
-
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-::-webkit-scrollbar-thumb {
-  background-color: var(--line-strong);
-  border-radius: 999px;
-  /* Drawn inside a transparent border so the thumb reads as a slim pill with
-     room around it, rather than a bar wedged against the content. */
-  border: 3px solid transparent;
-  background-clip: content-box;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background-color: color-mix(in srgb, var(--foreground) 45%, transparent);
-}
-
-/* The wedge where a vertical and horizontal bar meet, which defaults to grey. */
-::-webkit-scrollbar-corner {
-  background: transparent;
 }
 
 /*
