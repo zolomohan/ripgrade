@@ -3621,6 +3621,30 @@ html {
 }
 
 /*
+ * And the page gets the same gap, so it starts where the mark does.
+ *
+ * The rail was inset on its own first, because the traffic lights were about to
+ * be printed over the skull. That fixed a collision and broke an alignment: the
+ * column beside it still began at the top of the window, so every heading in
+ * the app sat 28px above the wordmark it used to line up with, and the whole
+ * page read as though it had slipped upward out of the frame.
+ *
+ * The same number on both keeps the relationship the design already had. It is
+ * padding rather than margin because the column is what a page measures
+ * `flex-1` against, and a margin would push the box down and leave it that much
+ * too tall.
+ *
+ * The picture is not affected, which is the point of doing it here. In both
+ * backdrop modes `.hero-art` is `position: fixed`, and the containing block of
+ * a fixed element is the window rather than this padded column — so a film's
+ * frame still runs to the top edge, under the title bar, with the page's own
+ * words starting below it.
+ */
+[data-desktop="on"] .page-body {
+  padding-top: var(--titlebar-inset);
+}
+
+/*
  * The strip itself stays draggable, which is the title bar's one remaining job
  * and something the page must not take away. Nothing in the rail's top gap is
  * interactive now, so nothing needs saying here — but if a control is ever put
