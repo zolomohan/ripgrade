@@ -7,7 +7,7 @@ import { FIELD, ICONS } from "../controls";
 import { Spinner } from "../spinner";
 import { stagger } from "../stagger";
 import { SettingDialog } from "./dialog";
-import { Failure, Field, IconButton, PRIMARY } from "./parts";
+import { Failure, Field, IconButton, ACTION } from "./parts";
 
 /**
  * Connecting Jackett.
@@ -94,7 +94,7 @@ export function Jackett({
           />
         )}
 
-        <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>
+        <button type="button" onClick={() => setOpen(true)} className={ACTION}>
           {configured ? "Change" : "Connect"}
         </button>
       </div>
@@ -152,7 +152,7 @@ export function Jackett({
                one action of a dialog hugging its own label in the corner, which
                is what a secondary choice looks like — and the download dialog's
                own primary press has spanned its panel since it was written. */
-            className={`${PRIMARY} row-enter w-full`}
+            className={`${ACTION} row-enter w-full`}
           >
             {pending && <Spinner />}
             {pending ? "Checking…" : configured ? "Test and save" : "Connect"}

@@ -22,19 +22,32 @@ import { Explained } from "../controls";
 import { stagger } from "../stagger";
 
 /**
- * The one action a section exists for. The film page's Upgrade button.
+ * The action a setting is operated by — outlined, never filled.
  *
- * A pill, like every other button in the app now — and `inline-flex` with a
- * gap, so the ones that go and ask a server something can put a `Spinner`
- * beside their label while they wait.
+ * `BUTTON.secondary`'s weight at this page's height, and it was `primary`
+ * until it was read down a column rather than one row at a time. A filled
+ * button says "this is the thing to do here", and it is a true sentence about
+ * a film page with one Upgrade on it; on this page it is said fifteen times,
+ * once per row, all the way down, and fifteen equal shouts are a page with no
+ * emphasis on it at all — the dark fills read as the structure of the page and
+ * the settings read as the captions to them.
+ *
+ * Nothing on this page is urgent and nothing is the thing you came for by any
+ * reading the page itself can make: you came for one row and the app cannot
+ * know which. So they are all the quieter weight, and the row's own title is
+ * what tells them apart.
+ *
+ * A pill, like every other button in the app — and `inline-flex` with a gap,
+ * so the ones that go and ask a server something can put a `Spinner` beside
+ * their label while they wait.
  */
-export const PRIMARY =
+export const ACTION =
   // `min-w-32`: every row on the settings page ends with one of these, and
   // buttons of eight different widths down a column make the right-hand edge a
   // ragged line rather than an edge. A floor rather than a fixed width, so a
   // label that genuinely needs more room still gets it — the labels were
   // shortened instead where they were long out of habit.
-  "inline-flex h-8 min-w-32 shrink-0 items-center justify-center gap-2 rounded-full bg-foreground px-4 text-sm font-medium text-background transition-opacity duration-150 hover:opacity-90 disabled:opacity-40";
+  "inline-flex h-8 min-w-32 shrink-0 items-center justify-center gap-2 rounded-full border border-line px-4 text-sm font-medium transition-colors duration-150 hover:bg-surface-strong disabled:opacity-40";
 
 /** Everything else you can do here — present, but never the loudest thing. */
 export const QUIET =

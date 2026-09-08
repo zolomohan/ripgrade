@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { FolderSection } from "../folder-section";
 import { SettingDialog } from "./dialog";
-import { PRIMARY, Value } from "./parts";
+import { ACTION, Value } from "./parts";
 
 /**
  * The folders a scan walks, as a row that opens onto the list.
@@ -48,7 +48,7 @@ export function LibraryFolders({
       </Value>
 
 
-      <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>
+      <button type="button" onClick={() => setOpen(true)} className={ACTION}>
         {roots.length ? "Manage" : "Add"}
       </button>
 

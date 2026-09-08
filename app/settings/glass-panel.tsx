@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 
 import type { GlassPoster } from "@/lib/glass";
 import type { GlassTuning as Tuning } from "@/lib/glass";
-import { PRIMARY, Value } from "./parts";
+import { ACTION, Value } from "./parts";
 import { SettingDialog } from "./dialog";
 import { GlassTuning } from "./glass-tuning";
 import { resetGlassTuning } from "../actions";
@@ -41,7 +41,7 @@ export function GlassPanel({
           and a green mark that is always green reports nothing. */}
       <Value>{summary}</Value>
 
-      <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>
+      <button type="button" onClick={() => setOpen(true)} className={ACTION}>
         Tune
       </button>
 

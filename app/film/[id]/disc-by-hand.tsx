@@ -2,8 +2,9 @@
 
 import { useState } from "react";
 
+import { BUTTON } from "@/app/button";
 import { FIELD } from "@/app/controls";
-import { Field, PRIMARY, QUIET } from "@/app/settings/parts";
+import { Field, QUIET } from "@/app/settings/parts";
 import { Spinner } from "@/app/spinner";
 import {
   audioChoices,
@@ -180,7 +181,12 @@ export function DiscByHand({
       </Field>
 
       <div className="flex items-center gap-4">
-        <button type="submit" disabled={pending} className={PRIMARY}>
+        {/* The app's own filled pill rather than the settings page's action,
+            which this borrowed for its shape and which is outlined now: that
+            page is a column of fifteen equal choices and this form is one
+            question with one answer, so the button that ends it is the thing
+            you came to press. */}
+        <button type="submit" disabled={pending} className={BUTTON.primary}>
           {pending && <Spinner />}
           Save these specs
         </button>

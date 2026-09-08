@@ -7,7 +7,7 @@ import { ICONS, FIELD } from "../controls";
 import { Spinner } from "../spinner";
 import { stagger } from "../stagger";
 import { SettingDialog } from "./dialog";
-import { IconButton, Failure, Field, PRIMARY } from "./parts";
+import { IconButton, Failure, Field, ACTION } from "./parts";
 
 /**
  * Connecting TMDb.
@@ -65,7 +65,7 @@ export function Tmdb({ configured }: { configured: boolean }) {
         />
       )}
 
-      <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>
+      <button type="button" onClick={() => setOpen(true)} className={ACTION}>
         {configured ? "Replace" : "Connect"}
       </button>
 
@@ -111,7 +111,7 @@ export function Tmdb({ configured }: { configured: boolean }) {
                one action of a dialog hugging its own label in the corner, which
                is what a secondary choice looks like — and the download dialog's
                own primary press has spanned its panel since it was written. */
-            className={`${PRIMARY} row-enter w-full`}
+            className={`${ACTION} row-enter w-full`}
           >
             {pending && <Spinner />}
             {pending ? "Checking…" : configured ? "Replace token" : "Connect"}

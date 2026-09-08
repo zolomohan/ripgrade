@@ -7,7 +7,7 @@ import { ICONS } from "../controls";
 import { FolderPicker } from "../folder-picker";
 import type { DirListing } from "@/lib/browse";
 import { SettingDialog } from "./dialog";
-import { IconButton, PRIMARY, Value } from "./parts";
+import { IconButton, ACTION, Value } from "./parts";
 
 /**
  * Where dovi_convert writes its working video file.
@@ -62,7 +62,7 @@ export function TempFolder({
             onClick={() => startTransition(async () => clearConvertTempDir())}
           />
         )}
-        <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>
+        <button type="button" onClick={() => setOpen(true)} className={ACTION}>
           {current ? "Change" : "Choose"}
         </button>
       </div>

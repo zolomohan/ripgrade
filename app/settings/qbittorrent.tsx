@@ -11,7 +11,7 @@ import {
   Failure,
   Field,
   IconButton,
-  PRIMARY,
+  ACTION,
   Toggle,
 } from "./parts";
 
@@ -90,7 +90,7 @@ export function Qbittorrent({
           />
         )}
 
-        <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>
+        <button type="button" onClick={() => setOpen(true)} className={ACTION}>
           {configured ? "Change" : "Connect"}
         </button>
       </div>
@@ -164,7 +164,7 @@ export function Qbittorrent({
                one action of a dialog hugging its own label in the corner, which
                is what a secondary choice looks like — and the download dialog's
                own primary press has spanned its panel since it was written. */
-            className={`${PRIMARY} row-enter w-full`}
+            className={`${ACTION} row-enter w-full`}
           >
             {pending && <Spinner />}
             {pending ? "Checking…" : configured ? "Test and save" : "Connect"}

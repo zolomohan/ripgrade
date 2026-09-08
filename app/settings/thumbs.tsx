@@ -9,7 +9,7 @@ import { clearThumbs, rebuildThumbs } from "../actions";
 import { ICONS } from "../controls";
 import { useJobs } from "../jobs-provider";
 import { Spinner } from "../spinner";
-import { IconButton, PRIMARY, Value } from "./parts";
+import { IconButton, ACTION, Value } from "./parts";
 import { size } from "@/app/format";
 
 /**
@@ -121,7 +121,7 @@ export function Thumbs({ files, bytes }: { files: number; bytes: number }) {
           onClick={rebuild}
           disabled={pending || rebuilding}
           title="Generate every poster's thumbnails now, so the whole library shows with the drive unplugged"
-          className={PRIMARY}
+          className={ACTION}
         >
           {rebuilding && <Spinner />}
           {rebuilding ? "Rebuilding…" : "Rebuild now"}

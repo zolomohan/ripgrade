@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import type { BundledTool } from "@/lib/licences";
 import { SettingDialog } from "./dialog";
-import { PRIMARY } from "./parts";
+import { ACTION } from "./parts";
 
 /**
  * The notice that comes with shipping somebody else's binary.
@@ -99,7 +99,7 @@ function Row({
           dev tree where scripts/vendor.sh has not been run, and a button that
           opens an empty dialog is worse than no button. */}
       {tool.text ? (
-        <button type="button" className={PRIMARY} onClick={onOpen}>
+        <button type="button" className={ACTION} onClick={onOpen}>
           Licence
         </button>
       ) : null}

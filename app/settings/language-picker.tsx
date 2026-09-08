@@ -8,7 +8,7 @@ import type { SubtitleLanguage } from "@/lib/subtitle-prefs";
 import { AudioLanguages } from "./audio-languages";
 import { SubtitleLanguages } from "./subtitle-languages";
 import { SettingDialog } from "./dialog";
-import { PRIMARY, Value } from "./parts";
+import { ACTION, Value } from "./parts";
 
 /**
  * The languages you keep, as a row that opens onto the choosing.
@@ -47,7 +47,7 @@ function Picker({
           : "None preferred"}
       </Value>
 
-      <button type="button" onClick={() => setOpen(true)} className={PRIMARY}>
+      <button type="button" onClick={() => setOpen(true)} className={ACTION}>
         Choose
       </button>
 

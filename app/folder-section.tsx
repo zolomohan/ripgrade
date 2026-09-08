@@ -8,7 +8,7 @@ import { addLibraryFolder, browse, removeLibraryFolder } from "./actions";
 import { ConfirmModal } from "./confirm";
 import { FolderPicker } from "./folder-picker";
 import { useLingering } from "./modal";
-import { Failure, PRIMARY, QUIET } from "./settings/parts";
+import { Failure, ACTION, QUIET } from "./settings/parts";
 import type { DirListing } from "@/lib/browse";
 
 /**
@@ -84,7 +84,7 @@ export function FolderSection({
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
-          className={open ? QUIET : PRIMARY}
+          className={open ? QUIET : ACTION}
         >
           {open
             ? "Cancel"
