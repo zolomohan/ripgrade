@@ -444,21 +444,21 @@ export function DashboardView({
 
         {work.dovi.films.length > 0 && (
           <Card title="Dolby Vision conversion queue" index={3}>
-            {/* The file's own size, which is what a P7 to P8.1 rewrite has to
-                read and write — the cost of the job rather than its yield. */}
+            {/* No figure over the artwork here, and none under it either.
+
+                Every other queue prints in that corner what pressing the poster
+                is worth — points gained, bytes freed — and this one printed the
+                file's own size, which is a cost rather than a yield, and then
+                printed it a second time at the end of the line below. A
+                conversion gives nothing back: it rewrites a P7 file as P8.1 at
+                about the size it already was. So the corner said nothing the
+                queue is asking, and the tile is left with the one thing that
+                has to be read off it — which conversion, on the caption. */}
             <WorkShelf
               films={work.dovi.films}
-              badge={(film) => (
-                <span className={SHELF_READING}>{size(film.figure)}</span>
-              )}
-              reading={(film) => size(film.figure)}
-              // The jobs page's own line over a conversion, fact for fact.
+              // The jobs page's own line over a conversion, less the size.
               subtitle={(film) =>
-                [
-                  "Profile 7",
-                  film.item.el && EL_LABEL[film.item.el],
-                  size(film.item.sizeBytes),
-                ]
+                ["Profile 7", film.item.el && EL_LABEL[film.item.el]]
                   .filter(Boolean)
                   .join(" · ")
               }
@@ -1329,13 +1329,17 @@ function WorkShelf<T>({
 }: {
   films: WorkFilm<T>[];
   /**
-   * What this queue prints in the corner — a gain, a size, a saving.
+   * What this queue prints in the corner — a gain, a saving, or nothing.
    *
-   * A node, because the upgrade queue's is the library's own pair. The two that
-   * print one figure wrap it in `SHELF_READING` themselves, which is the plate
-   * the slot used to apply for them.
+   * A node, because the upgrade queue's is the library's own pair. The one that
+   * prints a single figure wraps it in `SHELF_READING` itself, which is the
+   * plate the slot used to apply for it.
+   *
+   * Optional, because a queue whose figure is the cost of the job rather than
+   * its yield has nothing to print there — see the conversion shelf, which
+   * dropped its size and reads by its caption alone.
    */
-  badge: (film: WorkFilm<T>) => React.ReactNode;
+  badge?: (film: WorkFilm<T>) => React.ReactNode;
   /**
    * The line under the title, read off the queue's own record.
    *
@@ -1352,9 +1356,11 @@ function WorkShelf<T>({
    *
    * Separate from `badge` now that a badge can be markup: the tile's accessible
    * name has always been "the film — what it is here for", and a React node
-   * interpolated into a template literal is "[object Object]".
+   * interpolated into a template literal is "[object Object]". Left out with
+   * the badge, and then the name is the film — a shelf that prints no figure
+   * should not read one out.
    */
-  reading: (film: WorkFilm<T>) => string;
+  reading?: (film: WorkFilm<T>) => string;
   /** The dialog this queue answers with, opened on the record behind the tile. */
   onOpen: (item: T) => void;
 }) {
@@ -1363,13 +1369,13 @@ function WorkShelf<T>({
       tiles={films.map((film) => ({
         key: film.posterKey,
         href: film.href,
-        name: `${film.title} — ${reading(film)}`,
+        name: reading ? `${film.title} — ${reading(film)}` : film.title,
         title: film.title,
         subtitle: subtitle(film),
         poster: film.poster,
         posterRemote: film.posterRemote,
         artAt: film.artAt,
-        badge: badge(film),
+        badge: badge?.(film),
         onOpen: () => onOpen(film.item),
       }))}
     />
