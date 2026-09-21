@@ -9,6 +9,7 @@ import { db } from "./db";
 import { driveName, volumeOf } from "./drive";
 import { hasJackett } from "./jackett";
 import { notifyJobs } from "./job-events";
+import { pairMoves, type Fingerprint } from "./moves";
 import { startSweep } from "./upgrade-sweep";
 import { searchWishlist } from "./wishlist-search";
 import { pruneOwnedWishes } from "./wishlist";
@@ -486,18 +487,6 @@ async function indexArtwork(files: FoundFile[]) {
   return found.filter((f) => f.poster || f.fanart).length;
 }
 
-/**
- * Drops rows for files that no longer exist on disk.
- *
- * Without this a deleted film lingers forever: `deriveAll` derives from every
- * probe row and re-stamps `last_seen`, so the `present = 0` fallback never
- * triggers while the stale probe is still there.
- *
- * Scoped to the scanned root, so a folder that is merely unmounted or outside
- * this scan is left untouched. Match rows are deliberately kept — they are
- * keyed by path, cost nothing, and preserve any manual correction should the
- * file come back.
- */
 /** How many files the library already believes are under a root. */
 function knownUnder(root: string): number {
   const prefix = root.endsWith("/") ? root : `${root}/`;
@@ -507,6 +496,60 @@ function knownUnder(root: string): number {
   return row.n;
 }
 
+/**
+ * Everything the library remembers about a file by its path, moved to the
+ * path it is now at. The probe first — its stream has not changed, so the
+ * reading and the RPU scan are still right and the file is not read again —
+ * and then the movies row, whose `first_seen` is what keeps a tidied folder
+ * off the "recently added" shelf.
+ *
+ * The rest is what you decided about the film: its match, including a manual
+ * correction; its triage; where the sweep got to; a set of your own it was
+ * filed in by path. Each is cleared at the new path first, since match rows
+ * outlive their files on purpose and a name that was used before may still
+ * have one.
+ */
+const carryRows = () => {
+  const moves = [
+    "UPDATE probes SET path = @to WHERE path = @from",
+    "DELETE FROM movies WHERE path = @to",
+    "UPDATE movies SET path = @to WHERE path = @from",
+    "DELETE FROM tmdb_matches WHERE path = @to",
+    "UPDATE tmdb_matches SET path = @to WHERE path = @from",
+    "DELETE FROM triage WHERE path = @to",
+    "UPDATE triage SET path = @to WHERE path = @from",
+    "DELETE FROM issue_acks WHERE path = @to",
+    "UPDATE issue_acks SET path = @to WHERE path = @from",
+    "DELETE FROM upgrade_checks WHERE path = @to",
+    "UPDATE upgrade_checks SET path = @to WHERE path = @from",
+    "DELETE FROM custom_collection_films WHERE film_key = 'p' || @to",
+    `UPDATE custom_collection_films SET film_key = 'p' || @to, path = @to
+       WHERE film_key = 'p' || @from`,
+  ].map((sql) => db.prepare(sql));
+  return (from: string, to: string) => {
+    for (const move of moves) move.run({ from, to });
+  };
+};
+
+/**
+ * Drops rows for files that no longer exist on disk — after moving across the
+ * ones that do, under another name.
+ *
+ * Without this a deleted film lingers forever: `deriveAll` derives from every
+ * probe row and re-stamps `last_seen`, so the `present = 0` fallback never
+ * triggers while the stale probe is still there.
+ *
+ * A renamed folder looks, from here, like every file in it deleted and as
+ * many unfamiliar ones arrived. Each vanished path is first held against the
+ * arrivals — the files under the walked roots the cache has no row for — and
+ * a file found there under a new name keeps its rows rather than losing them;
+ * see `pairMoves` for what counts as the same file.
+ *
+ * Scoped to the scanned root, so a folder that is merely unmounted or outside
+ * this scan is left untouched. Match rows are deliberately kept — they are
+ * keyed by path, cost nothing, and preserve any manual correction should the
+ * file come back.
+ */
 function pruneMissing(
   root: string,
   files: FoundFile[],
@@ -517,30 +560,43 @@ function pruneMissing(
   const prefix = root.endsWith("/") ? root : `${root}/`;
   const blind = unread.map((d) => (d.endsWith("/") ? d : `${d}/`));
 
-  const stale = (
-    db.prepare("SELECT path FROM probes").all() as { path: string }[]
-  )
-    .map((r) => r.path)
-    .filter(
-      (p) =>
-        p.startsWith(prefix) &&
-        !found.has(p) &&
-        !blind.some((d) => p.startsWith(d)),
-    );
+  const known = db
+    .prepare("SELECT path, size, mtime_ms AS mtimeMs FROM probes")
+    .all() as Fingerprint[];
+
+  const stale = known.filter(
+    (f) =>
+      f.path.startsWith(prefix) &&
+      !found.has(f.path) &&
+      !blind.some((d) => f.path.startsWith(d)),
+  );
 
   if (stale.length === 0) return 0;
 
+  // Arrivals from every root, not only this one: a film carried from one
+  // drive to another is as much the same film as one whose folder was
+  // renamed, and the file it left behind is pruned from the root it left.
+  const seen = new Set(known.map((f) => f.path));
+  const arrived = files.filter((f) => !seen.has(f.path));
+  const moved = pairMoves(stale, arrived);
+
+  const carry = carryRows();
   const dropProbe = db.prepare("DELETE FROM probes WHERE path = ?");
   const dropMovie = db.prepare("DELETE FROM movies WHERE path = ?");
 
-  db.transaction((paths: string[]) => {
-    for (const p of paths) {
+  db.transaction((rows: Fingerprint[]) => {
+    for (const { path: p } of rows) {
+      const to = moved.get(p);
+      if (to) {
+        carry(p, to);
+        continue;
+      }
       dropProbe.run(p);
       dropMovie.run(p);
     }
   })(stale);
 
-  return stale.length;
+  return stale.length - moved.size;
 }
 
 async function probeAll(files: FoundFile[]) {
