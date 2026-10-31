@@ -6,9 +6,11 @@ import { MagnetAction } from "@/app/magnet-action";
 import { languageName } from "@/lib/derive";
 import { findDuplicateGroup, type LibraryItem } from "@/lib/library";
 import { decodeId, posterName } from "@/lib/routes";
+import { canTrash } from "@/lib/system";
 import { storedHitFor, type StoredHit } from "@/lib/upgrade-sweep";
 import { size } from "@/app/format";
 import { BackButton } from "./back-button";
+import { DiscardCopy } from "./discard-copy";
 
 export const dynamic = "force-dynamic";
 
@@ -544,8 +546,28 @@ export default async function ComparePage({
                 </tr>
               ))}
 
-              {/* What to do once the table has been read: fetch the candidate.
+              {/* With two copies, what to do once the table has been read is
+                throw one away — under each, so the choice is the column's.
                 Last, because acting comes after comparing. */}
+              {copies.length > 1 && (
+                <tr>
+                  <td className="px-3 py-3" />
+                  {copies.map((copy, i) => (
+                    <td key={copy.path} className="px-3 py-3">
+                      <DiscardCopy
+                        path={copy.path}
+                        fileName={copy.fileName}
+                        sizeBytes={copy.sizeBytes}
+                        keep={i === 0}
+                        others={copies.length - 1}
+                        trash={canTrash}
+                      />
+                    </td>
+                  ))}
+                </tr>
+              )}
+
+              {/* With one, it is fetching the candidate. */}
               {hit && (
                 <tr>
                   <td className="px-3 py-3" />
@@ -607,7 +629,11 @@ export default async function ComparePage({
           winner, since a larger file is not automatically the better copy.
           {hit &&
             " The predicted column is read off the release's name, never measured, so most rows have nothing to say until the file is on the drive and scanned."}{" "}
-          Nothing here deletes anything; removing a file is left to you.
+          {copies.length > 1
+            ? canTrash
+              ? "Move to Trash takes one copy off the drive and leaves the rest; Finder can put it back, and the last copy cannot be moved from here."
+              : "Delete removes one copy for good and leaves the rest; the last copy cannot be deleted from here."
+            : "Nothing here deletes anything; removing a file is left to you."}
         </p>
       </div>
     </main>

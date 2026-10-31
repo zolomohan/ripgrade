@@ -100,6 +100,7 @@ import {
 import { classifyEnhancementLayer, convertRefusal } from "@/lib/derive";
 import { getDiscoverEpisodes, type DiscoverEpisode } from "@/lib/discover";
 import { deleteCleanupFiles } from "@/lib/queue-tasks";
+import { deleteCopy } from "@/lib/copies";
 import {
   cancelDoviScan,
   getDoviJob,
@@ -131,6 +132,7 @@ import {
 import { movieId, showId } from "@/lib/routes";
 import {
   reprobeFile,
+  scanBusy,
   startScan,
   type ScanState,
 } from "@/lib/scanner";
@@ -2005,6 +2007,50 @@ export async function reveal(
   } catch {
     return { ok: false, error: "Finder would not open that file." };
   }
+}
+
+/**
+ * Throws away one copy of a film held twice — the compare page's Keep and Drop,
+ * carried out. Refused for the last copy; see `deleteCopy`.
+ *
+ * Refused while anything is reading or rewriting films, for the reason the
+ * other deletes here are: the copy being thrown away may be the file that work
+ * is open on, and a scan half-way through its list would probe a path that is
+ * already gone.
+ */
+export async function discardCopy(
+  moviePath: string,
+): Promise<{ ok: true; trashed: boolean } | { ok: false; error: string }> {
+  if (!knownMoviePath(moviePath)) {
+    return { ok: false, error: "That file is not in the library." };
+  }
+  if (getConvertJob().status === "running") {
+    return { ok: false, error: "A conversion is running — wait for it." };
+  }
+  if (getStripJob().status === "running") {
+    return { ok: false, error: "A track removal is running — wait for it." };
+  }
+  if (getDoviJob().status === "running") {
+    return { ok: false, error: "A full pass is running — wait for it." };
+  }
+  if (scanBusy()) {
+    return { ok: false, error: "A scan is running — wait for it." };
+  }
+
+  let trashed;
+  try {
+    ({ trashed } = await deleteCopy(moviePath));
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+
+  // Outside the catch, as `discardCleanup` keeps it: the file is gone by now,
+  // and a page that fails to repaint has not failed to delete it.
+  refresh();
+  return { ok: true, trashed };
 }
 
 // ---------------------------------------------------------------------------

@@ -33,6 +33,37 @@ export async function revealInFinder(filePath: string): Promise<void> {
 }
 
 /**
+ * Whether a file thrown away here can go to the Trash rather than be deleted.
+ *
+ * `/usr/bin/trash` is macOS 15's own — the Finder's Move to Trash without the
+ * Finder, so no Automation prompt and Put Back still works. The app supports
+ * 13, where it is not there, and the container has no Trash at all; on both a
+ * delete is a delete, and the dialog asking about it says so.
+ */
+export const canTrash =
+  process.platform === "darwin" && existsSync("/usr/bin/trash");
+
+/**
+ * Hands a file to the Trash of the drive it is on.
+ *
+ * A drive with no Trash — a network share, mostly — is an error here rather
+ * than a quiet `rm`: the question that was asked and answered was the Trash
+ * one, and a file that cannot be put back is a different question.
+ */
+export async function moveToTrash(filePath: string): Promise<void> {
+  if (!canTrash) {
+    throw new Error("There is no Trash here to move the file to.");
+  }
+  try {
+    await execFileAsync("/usr/bin/trash", [filePath]);
+  } catch {
+    // What comes back is a Cocoa error domain and an OSStatus, which is no
+    // sentence to put in a toast.
+    throw new Error("The drive would not take that file to its Trash.");
+  }
+}
+
+/**
  * Why a file the library knows about is not where the library left it. An
  * unplugged drive and a deleted file are the same ENOENT underneath, and
  * completely different sentences to read: one is "plug it back in", the other
