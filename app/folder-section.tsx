@@ -24,9 +24,12 @@ import type { DirListing } from "@/lib/browse";
  */
 export function FolderSection({
   roots,
+  held,
   defaultPath,
 }: {
   roots: string[];
+  /** Pictures waiting for each folder's drive; see lib/held-artwork.ts. */
+  held: Record<string, number>;
   defaultPath: string;
 }) {
   const [listing, setListing] = useState<DirListing | null>(null);
@@ -66,7 +69,20 @@ export function FolderSection({
               key={root}
               className="flex flex-wrap items-center justify-between gap-3 rounded-card px-4 py-2.5 transition-colors hover:bg-surface"
             >
-              <span className="min-w-0 truncate font-mono text-xs">{root}</span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="min-w-0 truncate font-mono text-xs">
+                  {root}
+                </span>
+                {/* Said under the folder it is owed to, so the count names
+                    its drive without having to spell the drive out. */}
+                {held[root] > 0 && (
+                  <span className="text-[11px] opacity-50">
+                    {held[root] === 1
+                      ? "1 chosen picture is waiting to be copied here"
+                      : `${held[root]} chosen pictures are waiting to be copied here`}
+                  </span>
+                )}
+              </span>
               <button
                 type="button"
                 onClick={() => setConfirming(root)}
@@ -146,6 +162,10 @@ export function FolderSection({
           the library, and every film scanned from it is forgotten with it. The
           files themselves are untouched — adding the folder back and scanning
           finds them again.
+          {held[asking] > 0 &&
+            (held[asking] === 1
+              ? " The picture waiting to be copied into it is let go."
+              : ` The ${held[asking]} pictures waiting to be copied into it are let go.`)}
         </ConfirmModal>
       )}
     </div>

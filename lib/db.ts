@@ -317,6 +317,37 @@ CREATE TABLE IF NOT EXISTS artwork (
   logo_src    TEXT
 );
 
+-- Artwork chosen while the drive it belongs on was not plugged in.
+--
+-- Picking a poster is a decision, and it is made in front of the film rather
+-- than in front of the drive: the library reads perfectly well with the volume
+-- away — every row was written down — so the one place the absence used to
+-- surface was the moment you tried to act on what you were looking at, as
+-- ENOENT on a folder you had no reason to think about.
+--
+-- So the picture is taken and kept here, and the promise the app makes is that
+-- it lands on the drive when the drive comes back. Rows outlive the process
+-- deliberately: "when you connect it again" is a sentence about next week as
+-- readily as about this afternoon, and a queue that only survived until the
+-- server restarted would be a promise with a footnote.
+--
+-- The target is where it is going, which is also what the artwork row already
+-- names — the picture is addressed by its place on the drive from the moment
+-- it is accepted, so nothing downstream has to learn a second name for it. See
+-- lib/held-artwork.ts, and cacheAhead in lib/thumbs.ts for how it is drawn
+-- meanwhile.
+CREATE TABLE IF NOT EXISTS held_artwork (
+  dir       TEXT NOT NULL,
+  kind      TEXT NOT NULL,
+  target    TEXT NOT NULL,
+  -- Where the bytes are in the meantime, under DATA_DIR.
+  file      TEXT NOT NULL,
+  held_at   INTEGER NOT NULL,
+  -- One held picture per kind per folder: choosing a second poster before the
+  -- first has landed is replacing it, exactly as it would be on the drive.
+  PRIMARY KEY (dir, kind)
+);
+
 -- What was lying beside the films the last time their folders could be read.
 --
 -- Every other figure on the dashboard survives an unplugged drive, because

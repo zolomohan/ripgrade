@@ -26,12 +26,16 @@ import { ACTION, Value } from "./parts";
  */
 export function LibraryFolders({
   roots,
+  held,
   defaultPath,
 }: {
   roots: string[];
+  /** Pictures waiting for each folder's drive; see lib/held-artwork.ts. */
+  held: Record<string, number>;
   defaultPath: string;
 }) {
   const [open, setOpen] = useState(false);
+  const waiting = Object.values(held).reduce((n, count) => n + count, 0);
 
   return (
     <>
@@ -45,8 +49,11 @@ export function LibraryFolders({
         {roots.length
           ? `${roots.length} folder${roots.length === 1 ? "" : "s"}`
           : "None chosen"}
+        {/* The one fact about the folders worth saying before the dialog is
+            opened: something chosen for them has not reached them yet. */}
+        {waiting > 0 &&
+          ` · ${waiting} picture${waiting === 1 ? "" : "s"} waiting`}
       </Value>
-
 
       <button type="button" onClick={() => setOpen(true)} className={ACTION}>
         {roots.length ? "Manage" : "Add"}
@@ -59,7 +66,7 @@ export function LibraryFolders({
         title="Library folders"
         lede="Everything the app knows comes from scanning these. Add as many as the library is spread across — one scan walks all of them, and one runs every time the app starts."
       >
-        <FolderSection roots={roots} defaultPath={defaultPath} />
+        <FolderSection roots={roots} held={held} defaultPath={defaultPath} />
       </SettingDialog>
     </>
   );

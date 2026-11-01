@@ -24,6 +24,12 @@ export async function register() {
   // and the filesystem, which the edge bundle must never pull in.
   const { getLibraryRoots } = await import("@/lib/roots");
   const { startScan } = await import("@/lib/scanner");
+  const { watchForDrives } = await import("@/lib/held-artwork");
+
+  // Artwork chosen while a drive was away outlives the process that took it —
+  // that is the promise the queue makes — so the waiting starts again here.
+  // Nothing is armed when nothing is held, which is almost always.
+  watchForDrives();
 
   try {
     const roots = getLibraryRoots();

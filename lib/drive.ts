@@ -35,3 +35,17 @@ export function driveName(filePath: string): string {
   const last = filePath.replace(/\/+$/, "").split("/").filter(Boolean).pop();
   return last ?? filePath;
 }
+
+/**
+ * The drive as it is named in the middle of a sentence: "Expansion", or "the
+ * folder movies".
+ *
+ * The distinction `unreachableSentence` in lib/scanner.ts draws, and for its
+ * reason — a drive is named as itself because that is what is written on the
+ * thing you plug in, and anything else is named as a folder, or "movies is not
+ * plugged in" gets said about a directory nobody can plug in or out of.
+ */
+export function driveAs(filePath: string): string {
+  const volume = volumeOf(filePath);
+  return volume ? volume.name : `the folder ${driveName(filePath)}`;
+}

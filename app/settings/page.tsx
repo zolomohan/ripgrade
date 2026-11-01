@@ -7,6 +7,7 @@ import {
   getGlassPosters,
   getTheme,
   getGlassTuning,
+  getHeldArtwork,
   getListLayout,
   getJackettStatus,
   getLibraryFolders,
@@ -77,6 +78,7 @@ function Setting({
 
 export default async function SettingsPage() {
   const roots = await getLibraryFolders();
+  const held = await getHeldArtwork();
   // Read only where there is something to read: the container installs its
   // tools from its own package manager and redistributes none of them, so the
   // tab it would fill does not exist there.
@@ -225,7 +227,11 @@ export default async function SettingsPage() {
           blurb="The folders a scan walks. Everything the app knows comes from these."
           hint="Everything the app knows comes from scanning these. Add as many as the library is spread across — one scan walks all of them, and one runs every time the app starts."
         >
-          <LibraryFolders roots={roots} defaultPath={DEFAULT_ROOT} />
+          <LibraryFolders
+            roots={roots}
+            held={held}
+            defaultPath={DEFAULT_ROOT}
+          />
         </Setting>
 
         <Setting

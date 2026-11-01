@@ -2,7 +2,14 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { copyFile, readdir, rename, stat, unlink } from "node:fs/promises";
+import {
+  copyFile,
+  readdir,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import path from "node:path";
 
 import sharp from "sharp";
@@ -135,8 +142,15 @@ type Recipe = {
   part: string;
   /** The extension the cached file carries, which is also what it is served as. */
   ext: string;
-  /** Writes the cached file, from the source, at the given path. */
-  write: (source: string, target: string) => Promise<unknown>;
+  /**
+   * Writes the cached file, from the source, at the given path.
+   *
+   * The source is a path on the drive for everything that goes through
+   * `cached`, and the bytes themselves for `cacheAhead` — a picture accepted
+   * for a folder that is not plugged in, which has to reach the cache before
+   * it can reach the file it will be served under.
+   */
+  write: (source: string | Buffer, target: string) => Promise<unknown>;
 };
 
 const resized = (width: number): Recipe => ({
@@ -174,7 +188,8 @@ const resized = (width: number): Recipe => ({
 const verbatim = (source: string): Recipe => ({
   part: "full",
   ext: path.extname(source).toLowerCase(),
-  write: (from, target) => copyFile(from, target),
+  write: (from, target) =>
+    typeof from === "string" ? copyFile(from, target) : writeFile(target, from),
 });
 
 /**
@@ -264,7 +279,7 @@ function generate(
 /** The write itself, once the gate has said when. */
 async function write(
   recipe: Recipe,
-  source: string,
+  source: string | Buffer,
   target: string,
   prefix: string,
 ): Promise<string | null> {
@@ -382,6 +397,48 @@ export const getThumb = (source: string, width: number, version?: number) =>
  */
 export const getFullArt = (source: string, version?: number) =>
   cached(source, verbatim(source), version);
+
+/**
+ * Caches a picture for a file that is not on the drive yet.
+ *
+ * Artwork chosen while its drive is unplugged is held on the internal disk
+ * until the drive comes back — see lib/held-artwork.ts — but it is addressed
+ * from the first moment by the name it will have on the drive, so that nothing
+ * downstream has to learn a second one. That leaves exactly one problem: `?p=`
+ * then names a file that is not there, and every read of it would fail until
+ * the drive returned.
+ *
+ * So the cache is written before anything asks for it, at every size the route
+ * serves — the three widths and the picture whole, which is the whole
+ * vocabulary of `?w=`. A request carrying the version stamp finds its file and
+ * stops, which is the fast path this cache exists for; one without a version
+ * stats the absent original, fails, and `findExisting` lands on the same
+ * files.
+ *
+ * Four small encodes from memory, and no drive is touched by any of them.
+ */
+export async function cacheAhead(
+  source: string,
+  /** The artwork row's `found_at`, which is what `?v=` will carry. */
+  version: number,
+  bytes: Buffer,
+): Promise<void> {
+  const hash = hashOf(source);
+
+  await Promise.all(
+    [verbatim(source), ...[...THUMB_WIDTHS].map(resized)].map((recipe) =>
+      write(
+        recipe,
+        bytes,
+        path.join(
+          CACHE_DIR,
+          cacheName(hash, recipe.part, { kind: "v", at: version }, recipe.ext),
+        ),
+        `${hash}-${recipe.part}-`,
+      ),
+    ),
+  );
+}
 
 /** Any cached file for this source and kind, freshness unknown. */
 async function findExisting(prefix: string): Promise<string | null> {

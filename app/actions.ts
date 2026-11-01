@@ -17,12 +17,21 @@ import {
   type GlassTuning,
 } from "@/lib/glass";
 import {
+  downloadArtwork,
+  encodeArtwork,
   MAX_UPLOAD_BYTES,
   recordArtworkSource,
   reindexDir,
-  saveArtwork,
-  saveUploadedArtwork,
+  writeArtwork,
 } from "@/lib/artwork";
+import {
+  forgetHeld,
+  heldByRoot,
+  heldUnder,
+  holdArtwork,
+  syncHeldArtwork,
+} from "@/lib/held-artwork";
+import { folderReachable } from "@/lib/reach";
 import { db } from "@/lib/db";
 import {
   candidateFromUrl,
@@ -279,9 +288,18 @@ export async function removeLibraryFolder(
   target: string,
 ): Promise<{ ok: true; removed: number }> {
   const removed = removeLibraryRoot(target);
+  // And the pictures that were waiting for it, which have nowhere to land now.
+  // Not awaited: one may be mid-copy to another drive, and the dialog is only
+  // waiting to say how many films went.
+  void syncHeldArtwork();
   deriveAll();
   refresh();
   return { ok: true, removed };
+}
+
+/** Pictures chosen while a drive was away, still waiting, per library folder. */
+export async function getHeldArtwork(): Promise<Record<string, number>> {
+  return heldByRoot();
 }
 
 /**
@@ -2111,6 +2129,67 @@ export async function listArtwork(
 }
 
 /**
+ * What a write of artwork comes back with.
+ *
+ * `held` is the name of the drive it is waiting for, and it is the whole of
+ * what the dialog needs to say the second sentence: the picture was accepted,
+ * it is being shown, and it reaches the films themselves when that drive is
+ * plugged in. Absent on the ordinary case, which needs no sentence at all —
+ * the page behind the dialog is already wearing the answer.
+ */
+export type ArtworkSaved =
+  | { ok: true; saved: string; held?: string }
+  | { ok: false; error: string };
+
+/**
+ * The tail every artwork write shares: the picture goes where it goes, the
+ * folder's row is brought up to date, and the pages redraw.
+ *
+ * Where it goes is the drive when the drive is there and the internal disk
+ * when it is not — see lib/held-artwork.ts, which keeps the choice and lands it
+ * when the volume comes back. Afterwards the folder's row names the same file
+ * either way, so nothing downstream has to know which of the two happened.
+ */
+async function acceptImage(
+  dir: string,
+  kind: "poster" | "fanart" | "logo",
+  bytes: Buffer,
+  /** The TMDb path it came from, or null for an image of your own. */
+  source: string | null,
+  /**
+   * Whether the library has to be re-derived after this. It does when the
+   * folder holds a film or a show, and it does not when the folder is a
+   * collection's — nothing on any shelf changed, and re-running every heuristic
+   * over every probe to say so is seconds of work to reach the same numbers.
+   */
+  rederive = true,
+): Promise<{ ok: true; saved: string; held?: string }> {
+  // Asked before the write rather than caught after it: the folder being away
+  // is a state this app knows how to be in, and `ENOENT` from a `writeFile` is
+  // indistinguishable from the half-dozen ways a write can actually fail.
+  const away = !folderReachable(dir);
+
+  const saved = away
+    ? await holdArtwork(dir, kind, bytes, source)
+    : await writeArtwork(dir, kind, bytes);
+
+  // `holdArtwork` writes the row itself, and has to: `reindexDir` rebuilds it
+  // from what is in the folder, and the folder is precisely what cannot be
+  // read.
+  if (!away) {
+    await reindexDir(dir);
+    recordArtworkSource(dir, kind, source);
+    // Anything held for this folder is a picture this one has just replaced.
+    forgetHeld(dir, kind);
+  }
+
+  if (rederive) deriveAll();
+  refresh();
+
+  return away ? { ok: true, saved, held: heldUnder(dir) } : { ok: true, saved };
+}
+
+/**
  * Downloads the chosen image into the show's own folder — the one above the
  * season folders, so it belongs to the series rather than to one season.
  */
@@ -2118,7 +2197,7 @@ export async function chooseShowArtwork(
   showKey: string,
   kind: "poster" | "fanart" | "logo",
   tmdbFilePath: string,
-): Promise<{ ok: true; saved: string } | { ok: false; error: string }> {
+): Promise<ArtworkSaved> {
   const show = getShow(showKey);
   if (!show) return { ok: false, error: `Unknown show: ${showKey}` };
   if (!isTmdbImagePath(tmdbFilePath)) {
@@ -2126,16 +2205,8 @@ export async function chooseShowArtwork(
   }
 
   try {
-    const saved = await saveArtwork(
-      show.dir,
-      kind,
-      imageUrl(tmdbFilePath, "original"),
-    );
-    await reindexDir(show.dir);
-    recordArtworkSource(show.dir, kind, tmdbFilePath);
-    deriveAll();
-    refresh();
-    return { ok: true, saved };
+    const bytes = await downloadArtwork(imageUrl(tmdbFilePath, "original"));
+    return await acceptImage(show.dir, kind, bytes, tmdbFilePath);
   } catch (err) {
     return {
       ok: false,
@@ -2149,7 +2220,7 @@ export async function chooseArtwork(
   moviePath: string,
   kind: "poster" | "fanart" | "logo",
   tmdbFilePath: string,
-): Promise<{ ok: true; saved: string } | { ok: false; error: string }> {
+): Promise<ArtworkSaved> {
   // Both inputs are constrained: the folder must contain a film we scanned, and
   // the source must look like a TMDb path. Not a security boundary — this app
   // is local-only — but it keeps a malformed call from writing somewhere odd.
@@ -2160,19 +2231,14 @@ export async function chooseArtwork(
     return { ok: false, error: `Not a TMDb image path: ${tmdbFilePath}` };
   }
 
-  const dir = path.dirname(moviePath);
-
   try {
-    const saved = await saveArtwork(
-      dir,
+    const bytes = await downloadArtwork(imageUrl(tmdbFilePath, "original"));
+    return await acceptImage(
+      path.dirname(moviePath),
       kind,
-      imageUrl(tmdbFilePath, "original"),
+      bytes,
+      tmdbFilePath,
     );
-    await reindexDir(dir);
-    recordArtworkSource(dir, kind, tmdbFilePath);
-    deriveAll();
-    refresh();
-    return { ok: true, saved };
   } catch (err) {
     return {
       ok: false,
@@ -2185,23 +2251,17 @@ export async function chooseArtwork(
  * Writes an uploaded image into a folder, and forgets where the last one came
  * from.
  *
- * The tail of `chooseArtwork` with a different first step: once the file is on
- * the drive, an image of your own and an image of TMDb's are the same thing to
- * everything downstream, and the only difference is that this one has no
- * source to record.
+ * `chooseArtwork` with a different first step: once the picture is bytes, an
+ * image of your own and an image of TMDb's are the same thing to everything
+ * downstream, and the only difference is that this one has no source to record.
  */
 async function acceptUpload(
   dir: string,
   kind: "poster" | "fanart" | "logo",
   file: unknown,
-  /**
-   * Whether the library has to be re-derived after this. It does when the
-   * folder holds a film or a show, and it does not when the folder is a
-   * collection's — nothing on any shelf changed, and re-running every heuristic
-   * over every probe to say so is seconds of work to reach the same numbers.
-   */
+  /** See `acceptImage`, which is where this goes. */
   rederive = true,
-): Promise<{ ok: true; saved: string } | { ok: false; error: string }> {
+): Promise<ArtworkSaved> {
   // What arrives is whatever the caller put in the form. `Blob` covers the
   // `File` a picker yields and the one a drop yields, and is the only part of
   // it this needs — the bytes. The name it came with is not used: what the
@@ -2217,16 +2277,11 @@ async function acceptUpload(
   }
 
   try {
-    const saved = await saveUploadedArtwork(
-      dir,
+    const bytes = await encodeArtwork(
       kind,
       Buffer.from(await file.arrayBuffer()),
     );
-    await reindexDir(dir);
-    recordArtworkSource(dir, kind, null);
-    if (rederive) deriveAll();
-    refresh();
-    return { ok: true, saved };
+    return await acceptImage(dir, kind, bytes, null, rederive);
   } catch (err) {
     return {
       ok: false,
@@ -2240,7 +2295,7 @@ export async function uploadArtwork(
   moviePath: string,
   kind: "poster" | "fanart" | "logo",
   form: FormData,
-): Promise<{ ok: true; saved: string } | { ok: false; error: string }> {
+): Promise<ArtworkSaved> {
   if (!knownMoviePath(moviePath)) {
     return { ok: false, error: `Unknown file: ${moviePath}` };
   }
@@ -2252,7 +2307,7 @@ export async function uploadShowArtwork(
   showKey: string,
   kind: "poster" | "fanart" | "logo",
   form: FormData,
-): Promise<{ ok: true; saved: string } | { ok: false; error: string }> {
+): Promise<ArtworkSaved> {
   const show = getShow(showKey);
   if (!show) return { ok: false, error: `Unknown show: ${showKey}` };
   return acceptUpload(show.dir, kind, form.get("file"));

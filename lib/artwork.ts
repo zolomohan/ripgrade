@@ -58,7 +58,7 @@ const STEMS = {
  * matched exactly so `poster-1.jpeg` (a second copy) does not displace
  * `poster.jpeg`.
  *
- * The `turbopackIgnore` markers below and in `saveArtwork` are for the build
+ * The `turbopackIgnore` markers below and in `artworkTarget` are for the build
  * rather than the runtime, and they earn their noise. `next build` traces what
  * each route reaches so `output: "standalone"` can copy it, and a `path.join`
  * whose first argument it cannot resolve reads as "this route may touch
@@ -197,23 +197,60 @@ export function recordArtworkSource(
 }
 
 /**
- * Downloads an image into the movie's own folder. Existing files of the same
- * name are replaced; a differently-named leftover (poster.jpg beside a new
- * poster.jpeg) is left alone but loses to the priority order above.
+ * Where an image of this kind goes, and the name everything downstream
+ * addresses it by — the art route, the thumbnail cache, Kodi and the *arr
+ * tools reading the same drive.
+ *
+ * Its own function because it is asked twice now: once by the write below, and
+ * once by lib/held-artwork.ts, which has to name the place a picture will land
+ * before it can put it there.
  */
+export function artworkTarget(
+  dir: string,
+  kind: keyof typeof SAVED_NAMES,
+): string {
+  return path.join(/*turbopackIgnore: true*/ dir, SAVED_NAMES[kind]);
+}
+
+/**
+ * The bytes behind a TMDb image, fetched and not yet anywhere.
+ *
+ * Split from the write because the folder they are going into may not be
+ * there. What arrives from TMDb is already the format the name promises, so
+ * nothing is done to it on the way through: re-encoding a poster would only
+ * spend detail to arrive at the same picture.
+ */
+export async function downloadArtwork(url: string): Promise<Buffer> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`Could not download artwork: HTTP ${response.status}`);
+  }
+  return Buffer.from(await response.arrayBuffer());
+}
+
+/**
+ * Puts an image in the folder under the name its kind promises. Existing files
+ * of the same name are replaced; a differently-named leftover (poster.jpg
+ * beside a new poster.jpeg) is left alone but loses to the priority order
+ * above.
+ */
+export async function writeArtwork(
+  dir: string,
+  kind: keyof typeof SAVED_NAMES,
+  bytes: Buffer,
+): Promise<string> {
+  const target = artworkTarget(dir, kind);
+  await writeFile(target, bytes);
+  return target;
+}
+
+/** Downloads an image into the movie's own folder. */
 export async function saveArtwork(
   dir: string,
   kind: keyof typeof SAVED_NAMES,
   url: string,
 ): Promise<string> {
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`Could not download artwork: HTTP ${response.status}`);
-  }
-
-  const target = path.join(/*turbopackIgnore: true*/ dir, SAVED_NAMES[kind]);
-  await writeFile(target, Buffer.from(await response.arrayBuffer()));
-  return target;
+  return writeArtwork(dir, kind, await downloadArtwork(url));
 }
 
 /**
@@ -249,11 +286,10 @@ export const MAX_UPLOAD_BYTES = 32 * 1024 * 1024;
  * Re-encoding a JPEG as a JPEG only spends detail, and the point of uploading
  * is that this file, exactly, is the one you want.
  */
-export async function saveUploadedArtwork(
-  dir: string,
+export async function encodeArtwork(
   kind: keyof typeof SAVED_NAMES,
   bytes: Buffer,
-): Promise<string> {
+): Promise<Buffer> {
   let format: string | undefined;
   try {
     format = (await sharp(bytes).metadata()).format;
@@ -265,30 +301,29 @@ export async function saveUploadedArtwork(
   if (!format) throw new Error("That file is not an image.");
 
   const want = ENCODED_AS[kind];
-  const target = path.join(/*turbopackIgnore: true*/ dir, SAVED_NAMES[kind]);
-
-  if (format === want) {
-    await writeFile(target, bytes);
-    return target;
-  }
+  if (format === want) return bytes;
 
   // `rotate()` bakes in any EXIF orientation, for the reason lib/thumbs.ts
   // gives: the tag survives a re-encode and the browser would then apply a
   // turn that is already in the pixels.
   const image = sharp(bytes).rotate();
 
-  await writeFile(
-    target,
-    want === "jpeg"
-      ? // JPEG has no transparency to carry a cut-out PNG's into, and sharp's
-        // default fill is white — which is the one colour a poster is likely
-        // to disappear against on this app's dark surfaces.
-        await image
-          .flatten({ background: "#000000" })
-          .jpeg({ quality: 92 })
-          .toBuffer()
-      : await image.png().toBuffer(),
-  );
+  return want === "jpeg"
+    ? // JPEG has no transparency to carry a cut-out PNG's into, and sharp's
+      // default fill is white — which is the one colour a poster is likely to
+      // disappear against on this app's dark surfaces.
+      await image
+        .flatten({ background: "#000000" })
+        .jpeg({ quality: 92 })
+        .toBuffer()
+    : await image.png().toBuffer();
+}
 
-  return target;
+/** An image of your own, encoded and written into the folder. */
+export async function saveUploadedArtwork(
+  dir: string,
+  kind: keyof typeof SAVED_NAMES,
+  bytes: Buffer,
+): Promise<string> {
+  return writeArtwork(dir, kind, await encodeArtwork(kind, bytes));
 }

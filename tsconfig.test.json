@@ -15,6 +15,7 @@
     "lib/derive.ts",
     "lib/disc-entry.ts",
     "lib/job-output.ts",
+    "lib/held-fate.ts",
     "lib/moves.ts",
     "lib/release-title.ts",
     "lib/selection.ts",

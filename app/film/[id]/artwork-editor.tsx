@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 
+import { toast } from "glaceui";
+
 import {
   chooseArtwork,
   chooseShowArtwork,
@@ -336,7 +338,9 @@ export function ArtworkEditor({
    */
   function write(
     key: string,
-    work: () => Promise<{ ok: true } | { ok: false; error: string }>,
+    work: () => Promise<
+      { ok: true; held?: string } | { ok: false; error: string }
+    >,
   ) {
     setError(null);
     setSaved(null);
@@ -356,6 +360,17 @@ export function ArtworkEditor({
       if (result.ok) {
         setSaved(key);
         router.refresh();
+        // The picture was accepted and is already on the page, so the tick is
+        // the truth — but it is on this machine rather than beside the film,
+        // and that is worth one sentence. To the toaster rather than into the
+        // dialog, for app/toast.tsx's reason: the dialog closes itself a beat
+        // after the tick, and this has to outlive it.
+        if (result.held) {
+          toast.success(`${KINDS[tab].label} kept for ${result.held}`, {
+            description: `Ripgrade cannot reach ${result.held} right now, so it is drawn from this machine meanwhile. It goes into the folder itself as soon as that is back.`,
+            duration: 8000,
+          });
+        }
       } else {
         setError(result.error);
       }

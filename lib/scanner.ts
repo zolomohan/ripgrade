@@ -1,5 +1,6 @@
 import "server-only";
 
+import { existsSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -7,6 +8,7 @@ import { artworkStamp, findArtwork, type Artwork } from "./artwork";
 import { downloadMissingArtwork } from "./auto-artwork";
 import { db } from "./db";
 import { driveName, volumeOf } from "./drive";
+import { syncHeldArtwork } from "./held-artwork";
 import { hasJackett } from "./jackett";
 import { notifyJobs } from "./job-events";
 import { pairMoves, type Fingerprint } from "./moves";
@@ -526,10 +528,51 @@ const carryRows = () => {
     `UPDATE custom_collection_films SET film_key = 'p' || @to, path = @to
        WHERE film_key = 'p' || @from`,
   ].map((sql) => db.prepare(sql));
+
+  // A picture chosen while the drive was away is addressed to the folder, not
+  // the file, so it follows the folder: to its new name, landing there rather
+  // than waiting forever for the old one. `OR IGNORE` leaves it behind if the
+  // new folder somehow has one of its own — the scan then drops it as gone,
+  // rather than a constraint failing and taking the whole prune down with it.
+  const carryHeld = db.prepare(
+    `UPDATE OR IGNORE held_artwork
+        SET dir = @to, target = @to || substr(target, length(dir) + 1)
+      WHERE dir = @from`,
+  );
+
   return (from: string, to: string) => {
     for (const move of moves) move.run({ from, to });
+    for (const [fromDir, toDir] of foldersMoved(from, to)) {
+      carryHeld.run({ from: fromDir, to: toDir });
+    }
   };
 };
+
+/**
+ * The folders a file's move took with it: its own, and the show's above it
+ * when both ends are season folders — the same two `indexArtwork` reads
+ * artwork from.
+ *
+ * Only a folder that is no longer there went anywhere. A file moved out of a
+ * folder that is still standing — one episode refiled under the right show, one
+ * copy of two carried to another drive — left the folder behind, and the
+ * picture chosen for that folder stays with it.
+ */
+function foldersMoved(from: string, to: string): [string, string][] {
+  const fromDir = path.dirname(from);
+  const toDir = path.dirname(to);
+  if (fromDir === toDir) return [];
+
+  const moved: [string, string][] = [[fromDir, toDir]];
+  if (
+    SEASON_DIR.test(path.basename(fromDir)) &&
+    SEASON_DIR.test(path.basename(toDir)) &&
+    path.dirname(fromDir) !== path.dirname(toDir)
+  ) {
+    moved.push([path.dirname(fromDir), path.dirname(toDir)]);
+  }
+  return moved.filter(([gone]) => !existsSync(gone));
+}
 
 /**
  * Drops rows for files that no longer exist on disk — after moving across the
@@ -882,6 +925,18 @@ export function startScan(
       }
 
       await probeAll(files);
+
+      // Before the folders are read, not after: anything held for a drive that
+      // is back belongs on it by the time this pass looks, or the pass would
+      // index the folder as it was and the picture would wait another twenty
+      // seconds for its own timer. Pressing Scan is what somebody does having
+      // just plugged the drive in.
+      //
+      // After the prune, too, which has already carried the renamed folders'
+      // pictures to their new names — so what this walk still cannot find is
+      // gone, and is let go rather than waited for.
+      await syncHeldArtwork({ walked, unread });
+
       await indexArtwork(files);
       deriveAll();
 
