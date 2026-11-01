@@ -1514,9 +1514,14 @@ export type ElVerdict = {
   /** Peak the Dolby Vision grade reaches across the frames read, in nits. */
   elPeak?: number;
   /**
-   * Set when only a sample was read and the answer could still change. Finding
-   * expansion in a sample proves it exists; not finding it proves nothing, so
-   * this is only ever true of a "simple" verdict.
+   * Set when only a sample was read and converting waits on the rest.
+   *
+   * On a FEL the answer could still change: finding expansion in a sample
+   * proves it exists, not finding it proves nothing, so of the two FEL
+   * verdicts only the "simple" one is ever provisional. A MEL's answer cannot
+   * change, but it is provisional all the same until every frame is read —
+   * that read is what counts the RPUs, and a layer that stops partway is lost
+   * partway through the converted file. A sample says nothing about either.
    */
   provisional: boolean;
 };
@@ -1541,7 +1546,7 @@ export function classifyEnhancementLayer(
   };
 
   if (dovi.elType === "MEL") {
-    return { ...base, kind: "mel", provisional: false };
+    return { ...base, kind: "mel", provisional: dovi.depth === "head" };
   }
   if (dovi.elType !== "FEL" || dovi.l1?.maxCll === undefined) {
     return { ...base, kind: "unknown", provisional: false };
@@ -1570,6 +1575,13 @@ export function convertRefusal(
 
   if (el?.kind === "complex-fel") {
     return "This film's enhancement layer reconstructs brightness — converting would clip it. Run dovi_convert with --force yourself if you want it anyway.";
+  }
+
+  // A MEL loses nothing however much of it is read, but converting one goes
+  // through Read like everything else: the full pass is what counts its RPUs,
+  // and a sample cannot say whether the layer runs to the end of the film.
+  if (el?.kind === "mel" && el.provisional) {
+    return "Only the start of this file has been read. Read every frame first — that is what confirms the Dolby Vision layer runs the whole length of the film.";
   }
 
   // A full enhancement layer judged safe on a few hundred frames has only been

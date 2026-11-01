@@ -115,6 +115,11 @@ function verdictFor(
     return {
       tone: "ok" as const,
       headline: "Safe to convert",
+      // Safe whatever the rest of the film holds, but not yet convertible: the
+      // read is what says the layer runs to the end.
+      body: el.provisional
+        ? "Read every frame before converting it."
+        : undefined,
       detail:
         "This is a minimum enhancement layer — it carries no picture data, so discarding it loses nothing.",
     };
@@ -795,11 +800,11 @@ export function DolbyVision({
   /**
    * Reads every frame first, when every frame has not been read.
    *
-   * Only reachable now on a film whose verdict the pass cannot change — a MEL,
-   * which the `gate` above explains. There the read is a step of converting
-   * rather than a decision to come back for, so it stays folded in here and the
-   * subscription starts the conversion when it lands. Anything whose answer the
-   * pass could still overturn is sent to the check instead.
+   * A backstop now rather than a path. The Convert button is only offered on a
+   * film read end to end — the `gate` above sends every other one to a read
+   * first, a MEL included — and the server refuses to convert on a sample. A
+   * press that did arrive here on one gets the read it was missing, and the
+   * subscription starts the conversion when it lands.
    */
   async function runConvert() {
     setError(null);
@@ -929,23 +934,30 @@ export function DolbyVision({
    */
   const hasBackup = converted || (!present && justConverted);
   /**
-   * Which of the two things a Profile 7 file has to offer: the conversion, or
-   * the check that decides whether the conversion is on offer at all.
+   * Which of the things a Profile 7 file has to offer: the conversion, or the
+   * read that has to come before it.
    *
-   * Reading every frame is a step of converting a MEL — nothing the pass can
-   * find changes the answer, so there is no decision to come back for and the
-   * read stays folded inside the one button. On a FEL it *is* the decision: the
-   * sample says "no expansion so far", and the full pass turns that into either
-   * verdict. Offering that as a button labelled Convert promised a rewrite the
-   * server then refused halfway through, which is what this splits apart. The
-   * check is its own action, and the conversion appears once it has passed.
+   * On a FEL the read *is* the decision: the sample says "no expansion so
+   * far", and the full pass turns that into either verdict. Offering that as a
+   * button labelled Convert promised a rewrite the server then refused halfway
+   * through, which is what this splits apart. The check is its own action, and
+   * the conversion appears once it has passed.
+   *
+   * On a MEL nothing the pass finds changes the answer, but converting waits
+   * on it all the same — it is what says the layer runs the whole film — so
+   * the read is offered on its own here too, worded as a read rather than a
+   * check, since there is no verdict for it to settle. It used to be folded
+   * inside the Convert button, the way the jobs page's Convert queue folded it
+   * inside a run of rewrites; both now send the film through Read first.
    */
-  const gate: "convert" | "check" | "none" =
+  const gate: "convert" | "check" | "read" | "none" =
     dvProfile !== 7 || hasBackup || el?.kind === "complex-fel"
       ? "none"
-      : el?.kind === "mel" || scan?.depth === "full"
+      : scan?.depth === "full"
         ? "convert"
-        : "check";
+        : el?.kind === "mel"
+          ? "read"
+          : "check";
   /** Set only when the drive is away, so it can override every other tooltip. */
   const offline = present ? undefined : "Drive not connected";
   // Reading and converting are one action now, so they are one busy state: the
@@ -1358,9 +1370,15 @@ export function DolbyVision({
         offline ??
         (gate === "check"
           ? "Reads every frame and settles the verdict. Nothing is written, and the conversion is offered here if it passes."
-          : "Parses one RPU per frame — slower, but it measures the real peak.")
+          : gate === "read"
+            ? "Reads every frame to confirm the Dolby Vision layer runs the whole film. Nothing is written, and the conversion is offered here once it has."
+            : "Parses one RPU per frame — slower, but it measures the real peak.")
       }
-      className={gate === "check" || !scan ? BUTTON.primary : BUTTON.secondary}
+      className={
+        gate === "check" || gate === "read" || !scan
+          ? BUTTON.primary
+          : BUTTON.secondary
+      }
     >
       {gate === "check"
         ? "Check if it can be converted"

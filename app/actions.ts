@@ -116,7 +116,14 @@ import {
   startFullDoviScan,
   type DoviJob,
 } from "@/lib/dovi";
-import { clearDoviRun, getDoviRun, startDoviRun } from "@/lib/dovi-run";
+import {
+  clearDoviRun,
+  finishDoviRun,
+  getDoviRun,
+  startDoviRun,
+  type DoviRunState,
+} from "@/lib/dovi-run";
+import type { JobsSnapshot } from "@/lib/job-events";
 import { fetchAndCache, setManualMatch } from "@/lib/enrich";
 import { writeInfuseMetadata } from "@/lib/infuse";
 import {
@@ -1296,7 +1303,48 @@ export async function beginConvert(
  */
 export async function beginConvertBatch(
   moviePaths: string[],
-): Promise<{ ok: true; started: number } | { ok: false; error: string }> {
+): Promise<DoviBatchResult> {
+  return beginDoviBatch(moviePaths, "convert");
+}
+
+/**
+ * The first half of that, asked of a list: read every frame of each film, and
+ * convert none of them.
+ *
+ * The Read queue's run. Its films are every Profile 7 file not yet read end to
+ * end — a FEL whose verdict only the full pass can give, or a MEL whose layer
+ * only the full pass can show runs the whole film — so reading them is a night
+ * of work with nothing written at the end of it. The films it clears move to
+ * the Convert queue, and the ones it rules out move to its "Don't convert".
+ */
+export async function beginReadBatch(
+  moviePaths: string[],
+): Promise<DoviBatchResult> {
+  return beginDoviBatch(moviePaths, "read");
+}
+
+type DoviBatchResult =
+  | {
+      ok: true;
+      started: number;
+      /**
+       * What the run actually set going, for the page to draw on the click.
+       *
+       * Read back rather than guessed at by the page. The run takes its first
+       * film before this returns, and steps over any it cannot start — so the
+       * first one on the list may not be the one running, and a list where
+       * none could start is a run that has already ended. A guess drawn over
+       * that would be a Stop button on nothing, with no event coming to take
+       * it away.
+       */
+      jobs: Pick<JobsSnapshot, "dovi" | "convert" | "dvRun">;
+    }
+  | { ok: false; error: string };
+
+async function beginDoviBatch(
+  moviePaths: string[],
+  mode: "read" | "convert",
+): Promise<DoviBatchResult> {
   if (getConvertJob().status === "running") {
     return { ok: false, error: "A conversion is already running." };
   }
@@ -1306,15 +1354,30 @@ export async function beginConvertBatch(
   if (getStripJob().status === "running") {
     return { ok: false, error: "Wait for the track removal to finish." };
   }
-  if (getDoviRun()) {
-    return { ok: false, error: "A run of conversions is already going." };
+  const going = getDoviRun();
+  if (going) {
+    return {
+      ok: false,
+      error:
+        going.mode === "read"
+          ? "A run of reads is already going."
+          : "A run of conversions is already going.",
+    };
   }
 
   const paths = moviePaths.filter(knownMoviePath);
   if (paths.length === 0) return { ok: false, error: "No films were chosen." };
 
-  startDoviRun(paths);
-  return { ok: true, started: paths.length };
+  startDoviRun(paths, mode);
+  return {
+    ok: true,
+    started: paths.length,
+    jobs: {
+      dovi: getDoviJob(),
+      convert: getConvertJob(),
+      dvRun: getDoviRun(),
+    },
+  };
 }
 
 /**
@@ -1355,6 +1418,35 @@ export async function stopConvert(): Promise<ConvertJob> {
   // not. Emptied first, so the pump wakes to nothing left to take.
   clearDoviRun();
   return cancelConvert();
+}
+
+/**
+ * Stops a run of conversions, whichever of a film's two steps it is on.
+ *
+ * `stopConvert` and `stopFullDoviScan` each end the run too, but each is the
+ * Stop on one job's row and has to be told which job that is. The run's own
+ * Stop is pressed without knowing: twenty minutes into a film it is a read,
+ * twenty minutes later a rewrite. Both cancels are no-ops on a job at rest, so
+ * this asks both rather than guessing — and either leaves the film as it was.
+ */
+export async function stopConvertRun(): Promise<{
+  dovi: DoviJob;
+  convert: ConvertJob;
+}> {
+  clearDoviRun();
+  return { dovi: cancelDoviScan(), convert: cancelConvert() };
+}
+
+/**
+ * Lets the film a run is on finish, and starts nothing after it. Given false,
+ * takes that back. See `finishDoviRun`.
+ */
+export async function finishConvertRun(
+  finishing: boolean,
+): Promise<{ ok: true; run: DoviRunState } | { ok: false; error: string }> {
+  const run = finishDoviRun(finishing) ? getDoviRun() : null;
+  if (!run) return { ok: false, error: "The run has already ended." };
+  return { ok: true, run };
 }
 
 /**

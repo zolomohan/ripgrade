@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { useNow } from "@/app/clock";
+import { EL_LABEL, EL_TITLE } from "@/app/dovi-convert";
+import { size } from "@/app/format";
 import { jobRows, type JobRow } from "@/app/job-rows";
 import { useJobs } from "@/app/jobs-provider";
 import { ListingBar, useListing, type Choice } from "@/app/listing";
@@ -17,6 +19,7 @@ import type { JobKind, JobRun } from "@/lib/job-history";
 import type {
   AudioTask,
   CleanupFile,
+  CleanupKind,
   DoviTask,
   TaskFilm,
 } from "@/lib/queue-tasks";
@@ -31,26 +34,40 @@ import {
 } from "./cleanup-list";
 import { Poster } from "./poster";
 import {
-  AUDIO_GROUPS,
   AUDIO_SORTS,
   audioOrder,
   AudioQueued,
   AudioRun,
   AudioTasks,
-  SelectFilms,
-  DOVI_GROUPS,
+  Chip,
+  CONVERT_GROUPS,
   DOVI_SORTS,
   doviOrder,
   DoviQueued,
+  doviQueueOf,
   DoviRun,
   DoviTasks,
+  FILM_AUDIO_GROUPS,
+  READ_GROUPS,
+  READ_SORTS,
+  RunAll,
+  SelectFilms,
+  SHOW_AUDIO_GROUPS,
 } from "./task-list";
 
 /** A run, with whatever the library still knows about the file it worked on. */
-export type LoggedRun = JobRun & { film?: TaskFilm };
+export type LoggedRun = JobRun & {
+  film?: TaskFilm;
+  /**
+   * What a cleanup row threw away, read off the name it was logged under —
+   * which is what puts it on the matching tab of the Cleanup page. Absent on
+   * every other kind of run, and on a name nothing recognises any more.
+   */
+  discarded?: CleanupKind;
+};
 
 /**
- * Three kinds of work the library can do to its own files: what is outstanding,
+ * A kind of work the library can do to its own files: what is outstanding,
  * what is happening now, and what happened.
  *
  * Those were two pages. The queue listed the Profile 7 files worth converting,
@@ -89,19 +106,57 @@ export type LoggedRun = JobRun & { film?: TaskFilm };
  *
  * The running half is drawn from the same `jobRows` the rail uses, so the two
  * cannot end up describing the same job differently.
+ *
+ * It was one page with a tab per kind of work. Each kind is a page of its own
+ * now, a row in the rail apiece — see `JOBS` in app/sidebar.tsx — and the tabs
+ * that are left cut one kind of work in two: the Dolby Vision films still to be
+ * read and the ones ready to convert, and the films and the shows whose tracks
+ * could go. Cleanup is one list and has none. The duplicates are their own
+ * view, since nothing about them runs — see ./duplicates/duplicates-view.tsx.
  */
 
-const TABS = [
-  { key: "dovi", label: "Dolby Vision" },
-  // Named for what the tab does rather than for what it lists: every other tab
-  // here is a job, the dashboard's tile into it already says Strip Audio, and
-  // "Audio tracks" was the same words the film page uses for the table that
-  // merely names them.
-  { key: "audio", label: "Strip Tracks" },
-  { key: "cleanup", label: "Cleanup" },
-] as const;
+/** Which page this is, by the work it is about. */
+export type JobSubject = "dovi" | "tracks" | "cleanup";
 
-type Tab = (typeof TABS)[number]["key"];
+/**
+ * Each page's own lists, in the order its switch draws them.
+ *
+ * Read ahead of Convert because that is the order a film goes through them:
+ * the read is what settles whether the conversion may happen, and a film it
+ * has read moves one tab to the right — to Safe to convert or Don't convert. Named for what the tab does rather
+ * than what it holds, as the Strip Tracks page itself is — every page here is a
+ * job.
+ */
+const TABS = {
+  dovi: [
+    { key: "read", label: "Read" },
+    { key: "convert", label: "Convert" },
+  ],
+  tracks: [
+    { key: "films", label: "Films" },
+    { key: "shows", label: "Shows" },
+  ],
+  // Everything first, then one tab per kind of file — named after the page
+  // whose job left it, as the rail names them, with the wreckage last. An
+  // original kept beside a conversion and one kept beside a track removal are
+  // the same decision about different films, and a list of one kind is the
+  // one where "delete the lot" is a single thought.
+  cleanup: [
+    { key: "all", label: "All" },
+    { key: "dolby-vision", label: "Dolby Vision" },
+    { key: "strip-tracks", label: "Strip Tracks" },
+    { key: "leftovers", label: "Leftovers" },
+  ],
+} as const;
+
+type Tab = (typeof TABS)[JobSubject][number]["key"];
+
+/** Which kind of file each Cleanup tab past the first holds. */
+const CLEANUP_TAB_KIND: Partial<Record<Tab, CleanupKind>> = {
+  "dolby-vision": "dovi-backup",
+  "strip-tracks": "audio-backup",
+  leftovers: "leftover",
+};
 
 /** One empty set for every list not being ticked, rather than one per render. */
 const EMPTY: ReadonlySet<string> = new Set();
@@ -113,63 +168,69 @@ const EMPTY: ReadonlySet<string> = new Set();
  * difference matters most on the tab where the answer is irreversible.
  */
 const PICKING: Record<Tab, string> = {
-  dovi: "Tick several films and convert them one after another",
-  audio:
+  read: "Tick several films and read each of them end to end, one after another",
+  convert: "Tick several films and convert them one after another",
+  films:
     "Tick several films and remove the tracks each of them proposes, one after another",
-  cleanup: "Tick several rows and delete them together",
+  shows:
+    "Tick several episodes and remove the tracks each of them proposes, one after another",
+  all: "Tick several rows and delete them together",
+  "dolby-vision": "Tick several originals and delete them together",
+  "strip-tracks": "Tick several originals and delete them together",
+  leftovers: "Tick several leftovers and delete them together",
 };
+
+/**
+ * A Cleanup tab of one kind has no use for ordering or cutting by kind — every
+ * row on it is the same one.
+ */
+const ONE_KIND_SORTS = CLEANUP_SORTS.filter((option) => option.key !== "kind");
+const ONE_KIND_GROUPS = CLEANUP_GROUPS.filter(
+  (option) => option.key !== "kind",
+);
 
 /** Each list's own orders and cuts; the first of each is what it opens in. */
 const SORTS: Record<Tab, Choice[]> = {
-  dovi: DOVI_SORTS,
-  audio: AUDIO_SORTS,
-  cleanup: CLEANUP_SORTS,
+  read: READ_SORTS,
+  convert: DOVI_SORTS,
+  films: AUDIO_SORTS,
+  shows: AUDIO_SORTS,
+  all: CLEANUP_SORTS,
+  "dolby-vision": ONE_KIND_SORTS,
+  "strip-tracks": ONE_KIND_SORTS,
+  leftovers: ONE_KIND_SORTS,
 };
 
 const GROUPS: Record<Tab, Choice[]> = {
-  dovi: DOVI_GROUPS,
-  audio: AUDIO_GROUPS,
-  cleanup: CLEANUP_GROUPS,
+  read: READ_GROUPS,
+  convert: CONVERT_GROUPS,
+  films: FILM_AUDIO_GROUPS,
+  shows: SHOW_AUDIO_GROUPS,
+  all: CLEANUP_GROUPS,
+  "dolby-vision": ONE_KIND_GROUPS,
+  "strip-tracks": ONE_KIND_GROUPS,
+  leftovers: ONE_KIND_GROUPS,
 };
 
 /**
- * Which running job belongs to which tab, by the key `jobRows` gives it.
- *
- * The full Dolby Vision read sits with the conversions because it is the same
- * subject asked one step earlier — it is what a row runs to find out whether it
- * can be converted at all, and it is started from that list.
- *
- * The sweep is in neither, as it is in neither half of this page.
- */
-const RUNNING: Record<Tab, string[]> = {
-  dovi: ["convert", "dovi"],
-  audio: ["strip"],
-  cleanup: ["thumbs"],
-};
-
-/**
- * And which finished ones, by the kind the log wrote them under.
- *
  * Thumbnails are under Cleanup for want of a truer home: a rebuild is the one
  * job here that is about this app's own cache rather than about the films, and
- * a tab of its own for a job you run twice a year is a tab that is empty every
- * other day of it. Cleanup is where the app's housekeeping already lives.
+ * a page of its own for a job you run twice a year is a page that is empty
+ * every other day of it. Cleanup is where the app's housekeeping already lives.
  */
-const LOGGED: Record<Tab, JobKind[]> = {
-  dovi: ["convert", "dovi"],
-  audio: ["strip"],
-  cleanup: ["cleanup", "thumbs"],
-};
+const CLEANUP_KINDS: JobKind[] = ["cleanup", "thumbs"];
 
 const KIND_LABEL: Record<string, string> = {
   convert: "Dolby Vision conversion",
   strip: "Audio removal",
   dovi: "Dolby Vision read",
   thumbs: "Thumbnails",
-  // The only kind here that never had a running half. It is the name the queue
-  // tab that sweeps these files carries, because that is where most of them are
+  // The only kind here that never had a running half. It is the name the page
+  // that sweeps these files carries, because that is where most of them are
   // deleted from and the word someone would come here looking for.
   cleanup: "Cleanup",
+  // The other kind with no running half, which the Duplicates page keeps.
+  duplicate: "Duplicate removed",
 };
 
 /** The outcome, as a word and the colour that word is worth. */
@@ -291,19 +352,35 @@ function Detail({ run }: { run: LoggedRun }) {
  *
  * So the layout is the finished row's, fact for fact: the poster on the left,
  * the film's title and file under it, and what the job is doing where the
- * finished row says what it did. What differs is only what a running job can
+ * finished row says what it did. A Dolby Vision job swaps the file for its
+ * layer and its size — see `RunningFacts`. What differs is only what a running job can
  * answer — a percentage rather than an outcome, the time so far rather than the
  * time it took, and a bar under it all.
  */
+/**
+ * What a Dolby Vision job says under the film's name in place of the file's:
+ * the layer and the size, which are what its pending row said a moment before.
+ *
+ * The file's name is a release tag — the same forty characters of dots and
+ * group names on every film on these two queues — and it was the one line on
+ * the running row that changed nothing about what you would do. The layer is
+ * the reason the film is on the list at all, and the size is how long it is
+ * going to take; a film that moves from pending to running keeps both.
+ */
+type RunningFacts = { layer?: string; layerTitle?: string; bytes?: number };
+
 function Running({
   row,
   film,
+  facts,
   now,
   index,
   onDetails,
 }: {
   row: JobRow;
   film?: TaskFilm;
+  /** Set on a Dolby Vision job, and drawn instead of the file's name. */
+  facts?: RunningFacts;
   now: number;
   index: number;
   onDetails: () => void;
@@ -358,13 +435,27 @@ function Running({
               </span>
             )}
           </div>
-          {fileName && (
-            <p
-              className="min-w-0 truncate font-mono text-xs opacity-55"
-              title={row.path}
-            >
-              {fileName}
+          {facts ? (
+            // The pending row's chip and figure, in the pending row's order.
+            <p className="mt-1 flex min-w-0 items-center gap-2">
+              {facts.layer && (
+                <Chip title={facts.layerTitle}>{facts.layer}</Chip>
+              )}
+              {facts.bytes !== undefined && (
+                <span className="text-xs tabular-nums opacity-40">
+                  {size(facts.bytes)}
+                </span>
+              )}
             </p>
+          ) : (
+            fileName && (
+              <p
+                className="min-w-0 truncate font-mono text-xs opacity-55"
+                title={row.path}
+              >
+                {fileName}
+              </p>
+            )
           )}
         </div>
 
@@ -416,12 +507,15 @@ function Running({
 function RunningTile({
   row,
   film,
+  facts,
   now,
   index,
   onDetails,
 }: {
   row: JobRow;
   film?: TaskFilm;
+  /** See `Running`. On a tile they are the muted line a pending tile has. */
+  facts?: RunningFacts;
   now: number;
   index: number;
   onDetails: () => void;
@@ -442,7 +536,11 @@ function RunningTile({
       title={film?.title ?? fileName ?? row.detail.title}
       year={film?.year}
       episode={film?.episode}
-      fileName={fileName}
+      fileName={facts ? undefined : fileName}
+      facts={
+        facts && [facts.layer, facts.bytes !== undefined && size(facts.bytes)]
+      }
+      factsTitle={facts?.layerTitle}
       // The clock, in the corner the pending tiles keep their reading in: on a
       // job that is running the one figure that changes while you watch is how
       // long it has been going, and the percentage belongs on the bar.
@@ -529,7 +627,11 @@ function Run({
           : ""
       }`}
     >
-      <Poster film={run.film} />
+      {/* Not named for a transition. A row here opens a dialog rather than
+          the film, and a film run twice — a conversion stopped, then run
+          again — is two rows of one poster claiming one name, which aborts
+          every transition on the page. See `Poster`. */}
+      <Poster film={run.film} transition={false} />
 
       {/* At least as tall as the poster, so the column has two edges to range
           against rather than one: what the row is starts at the poster's top,
@@ -673,28 +775,94 @@ function finished(run: LoggedRun, now: number): ProcessDetail {
   };
 }
 
+/**
+ * The record of what ran, shut until it is asked for, and the panel each row
+ * opens onto.
+ *
+ * Its own component because two kinds of page draw it: the three where work
+ * runs, and the duplicates, where nothing runs and the record of what was
+ * thrown away is the only history there is.
+ */
+export function JobHistory({ runs }: { runs: LoggedRun[] }) {
+  // The run whose output is being read, held by id: the log is re-fetched on
+  // every refresh, so the object this page was rendered with is not the one it
+  // will be holding a moment later.
+  const [reading, setReading] = useState<number | null>(null);
+  const now = useNow();
+  const read = runs.find((run) => run.id === reading) ?? null;
+
+  return (
+    <>
+      {/* Shut on arrival, unlike the sections above it: the running job and
+          the work still outstanding are what these pages are opened for, and
+          the record of what already ran is what you go looking for once — see
+          `CollapsibleSection`. */}
+      {runs.length > 0 && (
+        <CollapsibleSection label="History" count={runs.length}>
+          <ul className="ruled flex flex-col">
+            {runs.map((run, index) => (
+              <Run
+                key={run.id}
+                run={run}
+                now={now}
+                index={index}
+                // Openable when the dialog would have something the row does
+                // not: what was run, or what it printed. A run with neither —
+                // a thumbnail rebuild, this app's own work — stays a row.
+                onOpen={
+                  run.command || visibleOutput(run.output).length > 0
+                    ? () => setReading(run.id)
+                    : undefined
+                }
+              />
+            ))}
+          </ul>
+        </CollapsibleSection>
+      )}
+
+      {/* The panel a running job is shown in, for a job that is over. Nothing
+          to stop and nothing left to count, so it arrives with neither — a
+          table of what happened and the log under it. */}
+      <ProcessDetails
+        detail={read ? finished(read, now) : null}
+        onClose={() => setReading(null)}
+        label={read ? `${read.title} — output` : undefined}
+      />
+    </>
+  );
+}
+
 export function JobsView({
+  subject,
   runs,
   films,
-  dovi,
-  keepingEl,
-  audio,
-  cleanup,
+  dovi = [],
+  ruledOut = [],
+  keepingEl = false,
+  audio = [],
+  cleanup = [],
   layout,
 }: {
+  /** Which page this is, by the work it is about. */
+  subject: JobSubject;
+  /** The log, already cut to this page's kinds of job. */
   runs: LoggedRun[];
   /** What the library knows about the films the running jobs are working on. */
   films: Record<string, TaskFilm>;
-  /** The three lists of outstanding work, one per tab. */
-  dovi: DoviTask[];
+  /** The outstanding work — only this page's list is handed down. */
+  dovi?: DoviTask[];
+  /** The Profile 7 films a read ruled out — see `doviRuledOut`. */
+  ruledOut?: DoviTask[];
   /** Whether a conversion started from here keeps the layer it discards. */
-  keepingEl: boolean;
+  keepingEl?: boolean;
   /** Posters or rows, as answered once under Settings → Themes. */
   layout: Layout;
-  audio: AudioTask[];
-  cleanup: CleanupFile[];
+  audio?: AudioTask[];
+  cleanup?: CleanupFile[];
 }) {
-  const listing = useListing(TABS, SORTS, GROUPS);
+  // The page's own switch. `subject` is fixed for the life of a page, so the
+  // hook is asked about the same tabs on every render.
+  const listing = useListing<Tab>(TABS[subject], SORTS, GROUPS);
   const tab = listing.tab;
 
   const { jobs, apply, subscribe } = useJobs();
@@ -711,9 +879,8 @@ export function JobsView({
    * The lists are where a tick means something; this is where it is put down.
    *
    * The tab it belongs to travels with it, so the mode is a fact about one
-   * list rather than about the page: all three tabs offer this now, they hold
-   * different kinds of row, and a set of paths ticked on the cleanup list means
-   * nothing at all to the conversions.
+   * list rather than about the page: the two halves of a page hold different
+   * films, and a set ticked on the films means nothing to the shows.
    */
   const [picking, setPicking] = useState<{
     tab: Tab;
@@ -727,27 +894,124 @@ export function JobsView({
 
   /** Out of the mode, and empty-handed. Both ends of it do the same thing. */
   const stopSelecting = () => setPicking(null);
-  // The run whose output is being read, held by id: the log is re-fetched on
-  // every refresh, so the object this page was rendered with is not the one it
-  // will be holding a moment later.
-  const [reading, setReading] = useState<number | null>(null);
 
   // Zero until the browser has one, which `when` reads as "print a time rather
   // than a distance from now": "3m ago" has no meaning on a server that
   // rendered it some unknown time before it was read.
   const now = useNow();
 
-  // The tab's own job, where it is running. Filtered here rather than asked of
-  // `jobRows`, because the rail is the one that wants all of them and a shared
-  // list with a flag on it is two lists pretending to be one. The sweep is in
-  // no tab's list, which is how this page leaves it to the rail — see the note
-  // at the top.
-  const jobbing = jobRows(jobs, apply);
-  const running = jobbing.filter((row) => RUNNING[tab].includes(row.key));
+  /** Which of the two Dolby Vision queues this tab is, if it is one. */
+  const dvQueue = tab === "read" || tab === "convert" ? tab : null;
+  /** And which half of the library, on the page that strips tracks. */
+  const audioKind =
+    tab === "films" ? "movie" : tab === "shows" ? "episode" : null;
+  /** And which kind of file, on a Cleanup tab past All. */
+  const cleanupKind = CLEANUP_TAB_KIND[tab];
 
-  // And the tab's own history. A page-wide log would have put an audio removal
-  // between two conversions under a heading that says Dolby Vision.
-  const logged = runs.filter((run) => LOGGED[tab].includes(run.kind));
+  const doviByPath = new Map(dovi.map((task) => [task.path, task]));
+
+  /**
+   * What a running Dolby Vision job prints under its film's name — see
+   * `RunningFacts`. Undefined everywhere else, and where neither fact is known,
+   * which leaves the row its file name rather than nothing.
+   */
+  const doviFacts = (row: JobRow): RunningFacts | undefined => {
+    if (!dvQueue || !row.path) return undefined;
+    const task = doviByPath.get(row.path);
+    const bytes = task?.sizeBytes ?? films[row.path]?.sizeBytes;
+    const layer = task?.el && EL_LABEL[task.el];
+    if (!layer && bytes === undefined) return undefined;
+    return {
+      layer,
+      layerTitle: task?.el ? EL_TITLE[task.el] : undefined,
+      bytes,
+    };
+  };
+
+  /**
+   * Which Dolby Vision queue a full read belongs to.
+   *
+   * A conversion is always Convert's. A read is whichever queue its film is
+   * on — a read started from Read is the whole job, and one on a film Convert
+   * already holds is a re-read — except inside a run, where it is the run's:
+   * a run of conversions reads what it has to on the way, and that read is
+   * the conversion working, not a film that wandered onto the other list.
+   */
+  const doviSide = (path?: string): "read" | "convert" => {
+    const run = jobs.dvRun;
+    if (run && path && run.current === path) return run.mode;
+    const task = path ? doviByPath.get(path) : undefined;
+    return task ? doviQueueOf(task) : "read";
+  };
+
+  // Which half of the library a removal is working on, by the film the server
+  // looked up for it. One it could not place is drawn on both halves rather
+  // than on neither.
+  const kindAt = (path?: string) => (path ? films[path]?.kind : undefined);
+
+  /**
+   * Whether a running job is this tab's, by the key `jobRows` gives it.
+   *
+   * Filtered here rather than asked of `jobRows`, because the rail is the one
+   * that wants all of them and a shared list with a flag on it is two lists
+   * pretending to be one. The sweep is on no tab, which is how these pages
+   * leave it to the rail — see the note at the top.
+   */
+  function belongs(row: JobRow): boolean {
+    switch (tab) {
+      case "read":
+        return row.key === "dovi" && doviSide(row.path) === "read";
+      case "convert":
+        return (
+          row.key === "convert" ||
+          (row.key === "dovi" && doviSide(row.path) === "convert")
+        );
+      case "films":
+        return row.key === "strip" && kindAt(row.path) !== "episode";
+      case "shows":
+        return row.key === "strip" && kindAt(row.path) !== "movie";
+      // A thumbnail rebuild is housekeeping of no one kind of file, so it is
+      // on the tab that is all of them.
+      case "all":
+        return row.key === "thumbs";
+      case "dolby-vision":
+      case "strip-tracks":
+      case "leftovers":
+        return false;
+    }
+  }
+
+  /**
+   * And the tab's own history, cut the same way.
+   *
+   * A removal whose film has since left the library cannot say which half it
+   * was, so it stays on both: a log that dropped it would be a log with a
+   * hole where the one row somebody came looking for should be.
+   */
+  function logs(run: LoggedRun): boolean {
+    switch (tab) {
+      case "read":
+        return run.kind === "dovi";
+      case "convert":
+        return run.kind === "convert";
+      case "films":
+        return run.kind === "strip" && run.film?.kind !== "episode";
+      case "shows":
+        return run.kind === "strip" && run.film?.kind !== "movie";
+      case "all":
+        return CLEANUP_KINDS.includes(run.kind);
+      // Nothing logs a leftover — see lib/job-history.ts — so that tab's
+      // history is always empty, and the section with it.
+      case "dolby-vision":
+      case "strip-tracks":
+      case "leftovers":
+        return run.kind === "cleanup" && run.discarded === cleanupKind;
+    }
+  }
+
+  const jobbing = jobRows(jobs, apply);
+  const running = jobbing.filter(belongs);
+  const logged = runs.filter(logs);
 
   /**
    * The files something is being done to right now.
@@ -773,21 +1037,31 @@ export function JobsView({
   );
 
   /**
-   * The films a run of conversions has been started on and not reached yet.
+   * The films a run of reads or conversions has been started on and not
+   * reached yet.
    *
    * Out of the pending list for the reason the audio queue's are, and read from
    * its own corner of the snapshot rather than from a job: a run of conversions
    * spends half its life in the full pass, and the conversion job reads idle
    * throughout that. See lib/dovi-run.ts.
+   *
+   * Drawn on the queue whose run it is. Out of the other queue's pending list
+   * too, which costs nothing: a run only ever takes films off one of them.
    */
-  const dvQueued = jobs.dvRun?.queue ?? [];
-  const doviPending = dovi.filter(
+  const dvRun = jobs.dvRun;
+  const dvQueued = dvRun?.queue ?? [];
+  const doviTab = dvQueue
+    ? dovi.filter((task) => doviQueueOf(task) === dvQueue)
+    : [];
+  const doviPending = doviTab.filter(
     (task) => !inFlight.has(task.path) && !dvQueued.includes(task.path),
   );
-  const doviByPath = new Map(dovi.map((task) => [task.path, task]));
-  const doviQueued = dvQueued
-    .map((path) => doviByPath.get(path))
-    .filter((task) => task !== undefined);
+  const doviQueued =
+    dvRun && dvRun.mode === dvQueue
+      ? dvQueued
+          .map((path) => doviByPath.get(path))
+          .filter((task) => task !== undefined)
+      : [];
 
   /**
    * The films a run of removals has been started on and has not reached yet.
@@ -799,22 +1073,26 @@ export function JobsView({
    *
    * In the queue's order rather than the tab's, because that is the only thing
    * this section knows that the one below it does not. The lookup is by path
-   * against the list the server drew, so a queued film whose row has since gone
-   * simply is not drawn.
+   * against this half's own list, so a queued episode is not drawn among the
+   * films, and a queued film whose row has since gone simply is not drawn.
    *
    * Read only while the removal is running. The job keeps its last state
    * forever after — that is how "done" can be reported to a page that has just
    * connected — so a run stopped halfway would otherwise go on holding the
    * films it never reached out of the list they belong back in.
    */
+  const audioTab = audioKind
+    ? audio.filter((task) => task.kind === audioKind)
+    : [];
+  const audioGroups = tab === "shows" ? SHOW_AUDIO_GROUPS : FILM_AUDIO_GROUPS;
   const queued =
     jobs.strip.status === "running" ? (jobs.strip.queue ?? []) : [];
-  const byPath = new Map(audio.map((task) => [task.path, task]));
+  const byPath = new Map(audioTab.map((task) => [task.path, task]));
   const audioQueued = queued
     .map((path) => byPath.get(path))
     .filter((task) => task !== undefined);
 
-  const audioPending = audio.filter(
+  const audioPending = audioTab.filter(
     (task) => !inFlight.has(task.path) && !queued.includes(task.path),
   );
 
@@ -822,37 +1100,48 @@ export function JobsView({
    * The pending rows in the order the list draws them, and which of them are
    * ticked.
    *
-   * Worked out here as well as in the list because the band of figures above it
-   * is the selection's now — the tiles count what is ticked, and the button
-   * that starts it stands beside them. Order matters as far as this: a run
-   * happens in the order the rows are read in.
+   * Worked out here as well as in the list because the button that starts a
+   * run stands in the bar over it. Order matters as far as this: a run happens
+   * in the order the rows are read in.
    *
    * A film on a drive that is away is not among the ones a run can take, so it
    * is not among the ones Select all takes either — the same refusal its own
    * dialog gives, made before the ticks rather than after.
    */
-  const audioRows = audioOrder(audioPending, listing.sort, listing.group);
+  const audioRows = audioOrder(
+    audioPending,
+    listing.sort,
+    listing.group,
+    audioGroups,
+  );
   const audioChosen = audioRows.filter((task) => chosen.has(task.path));
   const audioPickable = audioRows.filter((task) => !task.offline);
 
-  const doviRows = doviOrder(doviPending, listing.sort, listing.group);
+  const doviGroups = dvQueue === "convert" ? CONVERT_GROUPS : READ_GROUPS;
+  const doviRows = doviOrder(
+    doviPending,
+    listing.sort,
+    listing.group,
+    doviGroups,
+  );
   const doviChosen = doviRows.filter((task) => chosen.has(task.path));
   const doviPickable = doviRows.filter((task) => !task.offline);
 
-  const cleanupRows = cleanupOrder(cleanup, listing.sort, listing.group);
+  const cleanupTab = cleanupKind
+    ? cleanup.filter((file) => file.kind === cleanupKind)
+    : cleanup;
+  const cleanupRows = cleanupOrder(cleanupTab, listing.sort, listing.group);
   const cleanupChosen = cleanupRows.filter((file) => chosen.has(file.path));
   const cleanupPickable = cleanupRows.filter((file) => !file.offline);
 
   // How much outstanding work this tab has, which is the same question each
   // list asks itself before deciding to draw its empty state instead. Asked
-  // here too so the heading above the list can go when the list does, and so
-  // the band of figures over both goes with them.
-  const pending =
-    tab === "dovi"
-      ? doviPending.length
-      : tab === "audio"
-        ? audioPending.length
-        : cleanup.length;
+  // here too so the heading above the list can go when the list does.
+  const pending = dvQueue
+    ? doviPending.length
+    : audioKind
+      ? audioPending.length
+      : cleanupTab.length;
 
   /**
    * Everything this tab had to do is being done — the list is empty only
@@ -862,14 +1151,17 @@ export function JobsView({
    * which would be a flat lie for as long as the job took: "no tracks worth
    * removing", printed under a row removing some. What would have been listed
    * is on screen one section up.
+   *
+   * Not on Convert while it has films under "Don't convert": those are still
+   * this tab's to show, and the list draws them alone when nothing is above.
    */
   const allBusy =
     pending === 0 &&
-    (tab === "dovi"
-      ? dovi.length > 0
-      : tab === "audio"
-        ? audio.length > 0
-        : false);
+    !(dvQueue === "convert" && ruledOut.length > 0) &&
+    (dvQueue ? doviTab.length > 0 : audioKind ? audioTab.length > 0 : false);
+
+  /** Whether a run of this queue's is going, which keeps its Stop in the bar. */
+  const runHere = dvQueue !== null && dvRun?.mode === dvQueue;
 
   // A run writes its row as it ends, so the log this page was rendered with is
   // one row short the moment anything finishes. Only the edge counts — see
@@ -883,7 +1175,7 @@ export function JobsView({
   useEffect(
     () =>
       subscribe((next, prev) => {
-        // The sweep is not among them: nothing on this page changes when one
+        // The sweep is not among them: nothing on these pages changes when one
         // starts or ends, and refreshing for it would re-render the log every
         // time a scan finished.
         const turned = (["dovi", "convert", "strip", "thumbs"] as const).some(
@@ -906,39 +1198,38 @@ export function JobsView({
   if (picking && picking.tab !== tab) setPicking(null);
   const shown = running.find((row) => row.key === open) ?? null;
 
-  const read = runs.find((run) => run.id === reading) ?? null;
-
   return (
     <>
-      {/* Every tab can be told which of its rows to act on, so every tab gets
+      {/* Every list can be told which of its rows to act on, so every list gets
           the Select button. What differs is what Start then means: a run of
-          conversions, a run of removals, or a delete — each list's own.
+          reads, of conversions, of removals, or a delete — each list's own.
 
-          Its button stands beside Select while the boxes are out, which is
-          where the band of figures used to hold it. Two controls, in the order
-          they are used: what you are choosing with, and what to do with what
-          you chose. It is also the slot Clean all stood in, and it has gone for
-          the reason given in `cleanup-list.tsx` — on a tab that is half
-          wreckage and half undos, "all of it" is not a set anybody can picture
-          before pressing.
+          Its button stands beside Select while the boxes are out. Two
+          controls, in the order they are used: what you are choosing with,
+          and what to do with what you chose.
 
           Nothing to select on an empty list, and nothing to select while every
-          row on it is already running or queued. */}
+          row on it is already running or queued — but a queue whose run is
+          going keeps the bar, because its Stop is here and a Read all or a
+          Convert all is exactly the press that leaves every row running or
+          queued. */}
       <ListingBar
         listing={listing}
         action={
-          pending > 0 ? (
+          pending > 0 || runHere ? (
             <div className="flex shrink-0 items-center gap-2">
               {selecting &&
-                (tab === "dovi" ? (
+                pending > 0 &&
+                (dvQueue ? (
                   <DoviRun
+                    mode={dvQueue}
                     tasks={doviChosen}
                     all={doviPickable}
                     keepingEl={keepingEl}
                     onChoose={setChosen}
                     onDone={stopSelecting}
                   />
-                ) : tab === "audio" ? (
+                ) : audioKind ? (
                   <AudioRun
                     tasks={audioChosen}
                     all={audioPickable}
@@ -954,21 +1245,33 @@ export function JobsView({
                   />
                 ))}
 
-              {/* The one bulk press that is not about a selection, and the
-                  only tab that has one: a leftover is wreckage nothing points
-                  at, so "every one of them" is a set you can picture. Put down
-                  while the boxes are out, where the ticks are the answer. */}
-              {!selecting && tab === "cleanup" && (
-                <SweepLeftovers files={cleanup} />
+              {/* The bulk presses that are not about a selection, on the lists
+                  where "every one of them" is a set you can picture: a leftover
+                  is wreckage nothing points at, and every row on either Dolby
+                  Vision queue is the same step for a different film. Put down
+                  while the boxes are out, where the ticks are the answer — all
+                  but a run's Stop, which is not about which. */}
+              {dvQueue && (
+                <RunAll
+                  mode={dvQueue}
+                  tasks={doviPickable}
+                  keepingEl={keepingEl}
+                  selecting={selecting}
+                />
+              )}
+              {!selecting && subject === "cleanup" && (
+                <SweepLeftovers files={cleanupTab} />
               )}
 
-              <SelectFilms
-                selecting={selecting}
-                onToggle={() =>
-                  selecting ? stopSelecting() : setChosen(EMPTY)
-                }
-                what={PICKING[tab]}
-              />
+              {pending > 0 && (
+                <SelectFilms
+                  selecting={selecting}
+                  onToggle={() =>
+                    selecting ? stopSelecting() : setChosen(EMPTY)
+                  }
+                  what={PICKING[tab]}
+                />
+              )}
             </div>
           ) : undefined
         }
@@ -993,10 +1296,8 @@ export function JobsView({
        */}
 
       {/* No page title and no count above the sections, the way the downloads
-          log has neither: the tabs already say which list this is, and the
-          headings below say what is on it. A section that is not there is the
-          emptier answer, and a count in front of each was a third way of
-          saying what they say. */}
+          log has neither: the rail and the switch already say which list this
+          is, and the headings below say what is on it. */}
       {running.length > 0 && (
         <section className="flex flex-col gap-5">
           <SectionHeading label="Running" />
@@ -1012,6 +1313,7 @@ export function JobsView({
                   key={row.key}
                   row={row}
                   film={row.path ? films[row.path] : undefined}
+                  facts={doviFacts(row)}
                   now={now}
                   index={index}
                   onDetails={() => setOpen(row.key)}
@@ -1025,6 +1327,7 @@ export function JobsView({
                   key={row.key}
                   row={row}
                   film={row.path ? films[row.path] : undefined}
+                  facts={doviFacts(row)}
                   now={now}
                   index={index}
                   onDetails={() => setOpen(row.key)}
@@ -1036,19 +1339,32 @@ export function JobsView({
       )}
 
       {/* Between the two, which is where it belongs in every sense: these are
-          started but not yet begun. Both work tabs can have one; the cleanup
-          tab cannot, because a delete is over in the time it takes to unlink
-          and there is nothing to wait behind. */}
-      {(tab === "audio" ? audioQueued : doviQueued).length > 0 && (
+          started but not yet begun. Every list a run can be started on can have
+          one; the cleanup list cannot, because a delete is over in the time it
+          takes to unlink and there is nothing to wait behind. */}
+      {(audioKind ? audioQueued : doviQueued).length > 0 && (
         <section className="flex flex-col gap-5">
           {/* No count beside it, for the reason the other two headings have
               none: the rows themselves say where in the run each of them is,
               and the job above says how far through the run the server is. */}
-          <SectionHeading label="Queued" />
-          {tab === "audio" ? (
-            <AudioQueued tasks={audioQueued} layout={layout} />
+          <SectionHeading
+            label="Queued"
+            // A run told to end after the film in hand still holds these, so
+            // that it can be told to carry on — but none of them will start
+            // unless it is, and a list of films marked next and second says
+            // otherwise.
+            action={
+              dvQueue && dvRun?.finishing ? (
+                <span className="text-xs opacity-60">
+                  Not starting — the run ends after the film in hand
+                </span>
+              ) : undefined
+            }
+          />
+          {dvQueue ? (
+            <DoviQueued mode={dvQueue} tasks={doviQueued} layout={layout} />
           ) : (
-            <DoviQueued tasks={doviQueued} layout={layout} />
+            <AudioQueued tasks={audioQueued} layout={layout} />
           )}
         </section>
       )}
@@ -1062,10 +1378,7 @@ export function JobsView({
           No heading over it. "Pending" is what the tab already is: you arrive
           on a list of outstanding work, and the two sections that do carry a
           name — Running, Queued — are the exceptions to it, announced because
-          they are not what you came for. A label over the main list said only
-          that the page had started. The empty states never wore it either, for
-          a reason that turns out to be the general one: they name their own
-          situation in bigger type than the heading above them.
+          they are not what you came for.
 
           Which leaves the section free to take the page's spare height, so an
           empty state has something to fill and centre in rather than hanging
@@ -1075,22 +1388,27 @@ export function JobsView({
           its last row is the one running above — see `allBusy`. */}
       {!allBusy && (
         <section className="flex flex-1 flex-col gap-1">
-          {tab === "dovi" ? (
+          {dvQueue ? (
             <DoviTasks
+              mode={dvQueue}
               tasks={doviPending}
+              ruledOut={dvQueue === "convert" ? ruledOut : []}
               keepingEl={keepingEl}
               sort={listing.sort}
               group={listing.group}
+              groups={doviGroups}
               layout={layout}
               selecting={selecting}
               chosen={chosen}
               onChoose={setChosen}
             />
-          ) : tab === "audio" ? (
+          ) : audioKind ? (
             <AudioTasks
               tasks={audioPending}
+              kind={audioKind}
               sort={listing.sort}
               group={listing.group}
+              groups={audioGroups}
               layout={layout}
               selecting={selecting}
               chosen={chosen}
@@ -1098,7 +1416,8 @@ export function JobsView({
             />
           ) : (
             <CleanupList
-              files={cleanup}
+              files={cleanupTab}
+              kind={cleanupKind}
               sort={listing.sort}
               group={listing.group}
               layout={layout}
@@ -1110,32 +1429,7 @@ export function JobsView({
         </section>
       )}
 
-      {/* Shut on arrival, unlike the two sections above it: the running job and
-          the work still outstanding are what this page is opened for, and the
-          record of what already ran is what you go looking for once — see
-          `CollapsibleSection`. */}
-      {logged.length > 0 && (
-        <CollapsibleSection label="History" count={logged.length}>
-          <ul className="ruled flex flex-col">
-            {logged.map((run, index) => (
-              <Run
-                key={run.id}
-                run={run}
-                now={now}
-                index={index}
-                // Openable when the dialog would have something the row does
-                // not: what was run, or what it printed. A run with neither —
-                // a thumbnail rebuild, this app's own work — stays a row.
-                onOpen={
-                  run.command || visibleOutput(run.output).length > 0
-                    ? () => setReading(run.id)
-                    : undefined
-                }
-              />
-            ))}
-          </ul>
-        </CollapsibleSection>
-      )}
+      <JobHistory runs={logged} />
 
       <ProcessDetails
         detail={shown?.detail ?? null}
@@ -1151,15 +1445,6 @@ export function JobsView({
             });
           })
         }
-      />
-
-      {/* The same panel, for a job that is over. Nothing to stop and nothing
-          left to count, so it arrives with neither — a table of what happened
-          and the log under it. */}
-      <ProcessDetails
-        detail={read ? finished(read, now) : null}
-        onClose={() => setReading(null)}
-        label={read ? `${read.title} — output` : undefined}
       />
     </>
   );

@@ -39,19 +39,15 @@ const SCROLL_KEY = "ripgrade:listingScroll";
  * had not been looking at. Somewhere you can arrive at a film from is somewhere
  * back has to return you to.
  */
-const LISTINGS = [
-  "/",
-  "/library",
-  "/collections",
-  "/wishlist",
-  // The jobs page, since the library's own work moved onto it: its rows open
-  // the film a conversion or a removal is waiting on, and back from one of
-  // those means back to the list you picked it off.
-  "/jobs",
-];
+const LISTINGS = ["/", "/library", "/collections", "/wishlist"];
 
 const isListing = (path: string) =>
   LISTINGS.includes(path) ||
+  // The job pages, since the library's own work moved onto them: their rows
+  // open the film a conversion or a removal is waiting on — or the comparison
+  // a duplicate is — and back from one of those means back to the list you
+  // picked it off.
+  path.startsWith("/jobs/") ||
   path.startsWith("/show/") ||
   path.startsWith("/collections/") ||
   path.startsWith("/discover/");

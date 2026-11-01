@@ -43,7 +43,13 @@ import { db } from "./db";
  * read below excludes the kind rather than trusting that nothing writes it.
  */
 
-export type JobKind = "convert" | "strip" | "dovi" | "thumbs" | "cleanup";
+/**
+ * What a row was. `duplicate` is a copy of a film thrown away from the page
+ * that compares it — a cleanup too, but one the Duplicates page keeps the
+ * record of rather than the Cleanup page, since that is where it is asked for.
+ */
+export type JobKind =
+  "convert" | "strip" | "dovi" | "thumbs" | "cleanup" | "duplicate";
 
 /** How it ended. "Running" is the rail's business, not this table's. */
 export type JobOutcome = "done" | "cancelled" | "error";

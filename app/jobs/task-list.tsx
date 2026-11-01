@@ -5,8 +5,11 @@ import { useEffect, useRef, useState } from "react";
 
 import {
   beginConvertBatch,
+  beginReadBatch,
   beginStripBatch,
+  finishConvertRun,
   stopConvert,
+  stopConvertRun,
   stopFullDoviScan,
 } from "@/app/actions";
 import { Art } from "@/app/art";
@@ -26,7 +29,15 @@ import { Spinner } from "@/app/spinner";
 import { stagger } from "@/app/stagger";
 import { Tick, TickColumn } from "@/app/tick";
 import { TILE_MARK } from "@/app/tile-button";
-import { BUTTON, CONTROL_H } from "@/app/controls";
+import {
+  BUTTON,
+  CONTROL_H,
+  ICONS,
+  MenuAction,
+  useDismiss,
+  useOverlay,
+} from "@/app/controls";
+import { Glass } from "@/app/glass";
 import { ConfirmModal } from "@/app/confirm";
 import {
   checksFirst,
@@ -38,6 +49,7 @@ import {
   useDoviConvert,
 } from "@/app/dovi-convert";
 import { languageName } from "@/lib/derive";
+import type { DoviRunState } from "@/lib/dovi-run";
 import type { AudioTask, DoviTask, TaskFilm } from "@/lib/queue-tasks";
 import { movieId, posterName } from "@/lib/routes";
 import { tickRows } from "@/lib/selection";
@@ -94,7 +106,7 @@ import { size } from "@/app/format";
  */
 
 /** The release modal's chip, so a fact reads the same wherever it appears. */
-function Chip({
+export function Chip({
   children,
   title,
 }: {
@@ -640,6 +652,12 @@ export const DOVI_SORTS: SortOption<DoviTask>[] = [
   },
 ];
 
+/**
+ * The Read queue's orders: the same, less the one that sorts by whether a film
+ * has been read. Nothing on that queue has.
+ */
+export const READ_SORTS = DOVI_SORTS.filter((option) => option.key !== "ready");
+
 /** The three things that make one of these rows different from another. */
 export const DOVI_GROUPS: GroupOption<DoviTask>[] = [
   { key: "none", label: "No grouping", of: () => "" },
@@ -659,6 +677,46 @@ export const DOVI_GROUPS: GroupOption<DoviTask>[] = [
   },
   { key: "kind", label: "Films and shows", of: kindOf, order: KIND_ORDER },
 ];
+
+/** And its cuts, less the same one. */
+export const READ_GROUPS = DOVI_GROUPS.filter(
+  (option) => option.key !== "ready",
+);
+
+/**
+ * The Convert queue's cuts, opening on the one the queue is read for: what is
+ * safe to convert, above what a read has said not to.
+ *
+ * One bucket, named, rather than a cut — the films a read ruled out are not on
+ * this list but on the one `DoviTasks` draws after it, under "Don't convert",
+ * whichever cut is chosen. This is what puts the matching heading over the
+ * rest, so the page reads as the two answers a read can give.
+ */
+export const CONVERT_GROUPS: GroupOption<DoviTask>[] = [
+  { key: "safe", label: "Safe or not", of: () => "Safe to convert" },
+  ...DOVI_GROUPS,
+];
+
+/** The section the films a read ruled out are drawn under, on every cut. */
+const RULED_OUT: GroupOption<DoviTask> = {
+  key: "ruled-out",
+  label: "Don't convert",
+  of: () => "Don't convert",
+};
+
+/**
+ * Which of the two Dolby Vision queues a film is on.
+ *
+ * Read holds every film not yet read end to end — its button reads every frame
+ * and writes nothing. Convert holds the films a read has cleared. A MEL waits
+ * on Read too, though nothing its read finds can rule it out: the read is what
+ * says its layer runs the whole film, and doing it here rather than inside the
+ * conversion is what lets a night of reads and a run of rewrites be two
+ * separate things. The same line the rows' own button draws between Read and
+ * Convert, drawn between two lists instead.
+ */
+export const doviQueueOf = (task: DoviTask): "read" | "convert" =>
+  checksFirst(task) ? "read" : "convert";
 
 /*
  * There was a `DoviStats` here — a band of figures over this tab saying how
@@ -688,12 +746,15 @@ export const DOVI_GROUPS: GroupOption<DoviTask>[] = [
  * will have been closed long before the end.
  */
 export function DoviRun({
+  mode,
   tasks,
   all,
   keepingEl,
   onChoose,
   onDone,
 }: {
+  /** Which queue this is, and so how far the run takes each film. */
+  mode: RunMode;
   /** The films ticked, in the order the list draws them and will run them. */
   tasks: DoviTask[];
   /** Everything that could be ticked, for the button that ticks the lot. */
@@ -703,12 +764,11 @@ export function DoviRun({
   onChoose: (next: ReadonlySet<string>) => void;
   onDone: () => void;
 }) {
-  const { jobs, apply } = useJobs();
+  const { jobs } = useJobs();
   const { dovi: pass, convert, strip } = jobs;
   const [asking, setAsking] = useState(false);
   const shown = useClosing(asking);
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { start, starting, error } = useStartRun(mode);
 
   // One rewrite at a time, which the server enforces anyway — the button says
   // so rather than letting Start find out. A track removal counts: it is the
@@ -720,46 +780,8 @@ export function DoviRun({
       ? "Something is already rewriting a file — wait for it"
       : undefined;
 
-  /** How many of them begin with a read, which is what makes a run long. */
-  const reads = tasks.filter((task) => !task.scanned).length;
-
-  async function start() {
-    setError(null);
-    setStarting(true);
-    const result = await beginConvertBatch(tasks.map((task) => task.path));
-    setStarting(false);
-
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-
-    // What the first film is doing, said here so the rows move on the click
-    // rather than at the stream's next event. Which of the two jobs that is
-    // depends on whether anything has read it — the same question the run
-    // itself asks first.
-    const [first] = tasks;
-    apply(
-      first.scanned
-        ? {
-            convert: {
-              status: "running",
-              mode: "convert",
-              path: first.path,
-              step: 1,
-              steps: 4,
-              percent: 0,
-            },
-          }
-        : {
-            dovi: {
-              status: "running",
-              path: first.path,
-              percent: 0,
-              frames: 0,
-            },
-          },
-    );
+  async function begin() {
+    if (!(await start(tasks))) return;
     setAsking(false);
     onDone();
   }
@@ -795,7 +817,12 @@ export function DoviRun({
           type="button"
           onClick={() => setAsking(true)}
           disabled={Boolean(busy) || starting || tasks.length === 0}
-          title={busy ?? "Convert these films, one after another"}
+          title={
+            busy ??
+            (mode === "read"
+              ? "Read every frame of these films, one after another"
+              : "Convert these films, one after another")
+          }
           className={BUTTON.primary}
         >
           {starting && <Spinner />}
@@ -810,33 +837,475 @@ export function DoviRun({
       )}
 
       {shown && (
-        <ConfirmModal
+        <RunConfirm
+          mode={mode}
           open={asking}
-          title={`Convert ${tasks.length} ${
-            tasks.length === 1 ? "film" : "films"
-          }?`}
-          confirmLabel={starting ? "Starting" : "Start the run"}
-          busy={starting}
-          onConfirm={start}
+          title={`${VERB[mode]} ${filmCount(tasks.length)}?`}
+          tasks={tasks}
+          keepingEl={keepingEl}
+          starting={starting}
+          onConfirm={begin}
           onCancel={() => setAsking(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+const filmCount = (n: number) => `${n} ${n === 1 ? "film" : "films"}`;
+
+/** How far a run takes each film — see `DoviRunState.mode`. */
+type RunMode = DoviRunState["mode"];
+
+/** What each kind of run does to a film, as the word on its buttons. */
+const VERB: Record<RunMode, string> = { read: "Read", convert: "Convert" };
+
+/**
+ * Starting a run, and drawing what it set going.
+ *
+ * The two buttons that start one — Start over the ticked films, Convert all
+ * over the list — are the same run asked about different films, so they start
+ * it the same way.
+ */
+function useStartRun(mode: RunMode) {
+  const { apply } = useJobs();
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start(tasks: DoviTask[]): Promise<boolean> {
+    setError(null);
+    setStarting(true);
+    const paths = tasks.map((task) => task.path);
+    const result = await (mode === "read"
+      ? beginReadBatch(paths)
+      : beginConvertBatch(paths));
+    setStarting(false);
+
+    if (!result.ok) {
+      setError(result.error);
+      return false;
+    }
+
+    // What the first film is doing, said here so the rows move on the click
+    // rather than at the stream's next event. Taken from the server's answer
+    // rather than worked out here: which of the two jobs that is, and which
+    // film, is the run's to decide — it steps over any it cannot start.
+    apply(result.jobs);
+    return true;
+  }
+
+  return { start, starting, error };
+}
+
+/**
+ * What a run is, said before it starts — for either of the buttons that start
+ * one.
+ *
+ * Says what a run actually is rather than promising twelve conversions: some
+ * of these are checks, and a check that says no is the run doing its job.
+ */
+function RunConfirm({
+  mode,
+  open,
+  title,
+  tasks,
+  keepingEl,
+  starting,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  mode: RunMode;
+  open: boolean;
+  title: string;
+  tasks: DoviTask[];
+  keepingEl: boolean;
+  starting: boolean;
+  /** Where the dialog is the only thing on screen to say it in. */
+  error?: string | null;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  /** How many of them begin with a read, which is what makes a run long. */
+  const reads = tasks.filter((task) => !task.scanned).length;
+
+  const failure = error && (
+    <span className="mt-3 block font-mono text-sm text-red-600 dark:text-red-400">
+      {error}
+    </span>
+  );
+
+  // A read run promises nothing but the reading. What it is for is said, since
+  // a night of a drive being read end to end with nothing rewritten at the end
+  // of it is otherwise a strange thing to have asked for.
+  if (mode === "read") {
+    return (
+      <ConfirmModal
+        open={open}
+        title={title}
+        confirmLabel={starting ? "Starting" : "Start the run"}
+        busy={starting}
+        onConfirm={onConfirm}
+        onCancel={onCancel}
+      >
+        Every frame of each is read — on a FEL to settle whether converting it
+        would clip anything, on a MEL to confirm its layer runs the whole film.
+        Nothing is written: every film read moves to Convert — under Safe to
+        convert if the read clears it, under Don&apos;t convert if its
+        enhancement layer turns out to be worth keeping. They run one at a time,
+        in the order they are listed. Leaving this page will not stop them.
+        {failure}
+      </ConfirmModal>
+    );
+  }
+
+  return (
+    <ConfirmModal
+      open={open}
+      title={title}
+      confirmLabel={starting ? "Starting" : "Start the run"}
+      busy={starting}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      Each is rewritten in place and its Profile 7 original kept beside it, so
+      any of them can be undone from the film&rsquo;s own page.{" "}
+      {keepingEl &&
+        "Each enhancement layer is set aside in an archive of its own first, so it survives deleting that original. "}
+      {reads > 0 &&
+        `${
+          reads === tasks.length
+            ? reads === 1
+              ? "It"
+              : "Every one of them"
+            : `${reads} of them`
+        } ${
+          reads === 1 && reads === tasks.length ? "has" : "have"
+        } to be read end to end first, which is the long part — and a read that finds an enhancement layer worth keeping takes that film out of the run rather than converting it. `}
+      They run one at a time, in the order they are listed. Leaving this page
+      will not stop them.
+      {failure}
+    </ConfirmModal>
+  );
+}
+
+/**
+ * Read or convert every film on the list, one after another — and, while that
+ * is going, the way to stop it.
+ *
+ * The bulk press that is not about a selection. Ticking the lot and pressing
+ * Start does the same thing, but the whole list is the set most people mean,
+ * and three presses to say so is two too many. The run is the same run either
+ * way — see lib/dovi-run.ts — so the Stop that takes this button's place stands
+ * for a run started by ticks too.
+ *
+ * One of these on each of the two queues, and one run between them: the queue
+ * whose run it is shows its Stop, and the other's button waits for it, because
+ * both are the same drive being read end to end.
+ *
+ * The films are the ones the list can run, in the order it draws them: a film
+ * on a drive that is away is left where it is, as Select all leaves it.
+ */
+export function RunAll({
+  mode,
+  tasks,
+  keepingEl,
+  selecting,
+}: {
+  /** Which queue this is, and so how far the run takes each film. */
+  mode: RunMode;
+  /** The films a run could take, in the order the list draws them. */
+  tasks: DoviTask[];
+  keepingEl: boolean;
+  /**
+   * Whether the boxes are out. Start is the button then, so this one stands
+   * down — but a Stop for a run already going stays, since that is not a
+   * question about which films.
+   */
+  selecting: boolean;
+}) {
+  const { jobs, apply } = useJobs();
+  const { dovi: pass, convert, strip, dvRun } = jobs;
+
+  /**
+   * The films the dialog is asking about, held as they were when it opened.
+   *
+   * The list goes on moving under an open dialog — the stream redraws it — and
+   * the films a run is started on are the ones the dialog counted, not
+   * whatever the list holds at the moment Start is pressed. It also keeps the
+   * count still while the dialog leaves, by which time the run has taken every
+   * one of them off the list.
+   */
+  const [asking, setAsking] = useState<DoviTask[] | null>(null);
+  const asked = useLingering(asking);
+  const { start, starting, error } = useStartRun(mode);
+
+  /** The run this queue started, where one is going. */
+  const run = dvRun?.mode === mode ? dvRun : null;
+  /** And the other queue's, which this one has to wait for. */
+  const other = dvRun && !run ? dvRun : null;
+
+  /** Whether the Stop dialog is up, and the run it is about. */
+  const [halting, setHalting] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  // A run that ends on its own takes its dialog with it, the way a job's does.
+  if (halting && !run && !stopping) setHalting(false);
+  // Held while the dialog plays out: stopping is what takes the run out of the
+  // snapshot, a beat before the dialog has finished leaving.
+  const halted = useLingering(halting ? run : null);
+
+  const busy =
+    pass.status === "running" ||
+    convert.status === "running" ||
+    strip.status === "running";
+
+  async function begin() {
+    if (asking && (await start(asking))) setAsking(null);
+  }
+
+  /**
+   * Both stops leave every file as it was — see `stopConvertRun`. The run is
+   * known to be over the moment it returns, so it goes now rather than at the
+   * stream's next event.
+   */
+  async function stop() {
+    setStopping(true);
+    const stopped = await stopConvertRun();
+    apply({ ...stopped, dvRun: null });
+    setStopping(false);
+    setHalting(false);
+  }
+
+  async function finish(finishing: boolean) {
+    const result = await finishConvertRun(finishing);
+    // The one way this is refused is a run that has already ended, which is
+    // then the thing to draw.
+    apply({ dvRun: result.ok ? result.run : null });
+  }
+
+  return (
+    <>
+      {run ? (
+        <StopRun
+          run={run}
+          stopping={stopping}
+          onStop={() => setHalting(true)}
+          onFinish={finish}
+        />
+      ) : (
+        !selecting && (
+          <button
+            type="button"
+            onClick={() => setAsking(tasks)}
+            disabled={busy || Boolean(other) || starting || tasks.length === 0}
+            title={
+              other
+                ? other.mode === "read"
+                  ? "A run of reads is going — stop it under Read, or let it finish"
+                  : "A run of conversions is going — stop it under Convert, or let it finish"
+                : busy
+                  ? "Something is already rewriting a file — wait for it"
+                  : tasks.length === 0
+                    ? "Every film here is on a drive that is not connected"
+                    : `${VERB[mode]} ${
+                        tasks.length === 1 ? "it" : `all ${tasks.length}`
+                      }, one after another`
+            }
+            className={`${BUTTON.secondary} ${CONTROL_H}`}
+          >
+            {starting && <Spinner />}
+            {VERB[mode]} all
+          </button>
+        )
+      )}
+
+      {asked && (
+        <RunConfirm
+          mode={mode}
+          open={asking !== null}
+          title={
+            asked.length === 1
+              ? `${VERB[mode]} 1 film?`
+              : `${VERB[mode]} all ${filmCount(asked.length)}?`
+          }
+          tasks={asked}
+          keepingEl={keepingEl}
+          starting={starting}
+          error={error}
+          onConfirm={begin}
+          onCancel={() => setAsking(null)}
+        />
+      )}
+
+      {halted && (
+        <ConfirmModal
+          open={halting}
+          title="Stop the run?"
+          confirmLabel={stopping ? "Stopping" : "Stop"}
+          busy={stopping}
+          onConfirm={stop}
+          onCancel={() => setHalting(false)}
         >
-          Each is rewritten in place and its Profile 7 original kept beside it,
-          so any of them can be undone from the film&rsquo;s own page.{" "}
-          {keepingEl &&
-            "Each enhancement layer is set aside in an archive of its own first, so it survives deleting that original. "}
-          {reads > 0 &&
+          {halted.current && (
+            <>
+              <span className="font-mono">{fileOf(halted.current)}</span> is
+              left exactly as it is —{" "}
+              {halted.mode === "read"
+                ? "a read writes nothing."
+                : "a read writes nothing, and a conversion keeps the Profile 7 original beside the copy it abandons."}{" "}
+            </>
+          )}
+          {halted.queue.length > 0 &&
             `${
-              reads === tasks.length
-                ? reads === 1
-                  ? "It"
-                  : "Every one of them"
-                : `${reads} of them`
-            } ${
-              reads === 1 && reads === tasks.length ? "has" : "have"
-            } to be read end to end first, which is the long part — and a read that finds an enhancement layer worth keeping takes that film out of the run rather than converting it. `}
-          They run one at a time, in the order they are listed. Leaving this
-          page will not stop them.
+              halted.queue.length === 1
+                ? "The film"
+                : `The ${halted.queue.length} films`
+            } the run had not reached go back to the list.`}
+          {halted.queue.length > 0 && !halted.finishing && (
+            <span className="mt-3 block">
+              To let this one finish and start nothing after it, choose Stop
+              after this film from the arrow beside Stop instead.
+            </span>
+          )}
         </ConfirmModal>
+      )}
+    </>
+  );
+}
+
+/** The last part of a path, which is what these dialogs name a film by. */
+const fileOf = (filePath: string) => filePath.split("/").pop() ?? filePath;
+
+/**
+ * A film arriving at a bar: the gentler stop, which lets the one in hand reach
+ * its end and starts nothing after it.
+ */
+const FINISH_ICON = "M5 5.5v13l9.5-6.5zM18.5 5.5v13";
+
+/**
+ * The run's Stop, with the gentler stop behind the arrow beside it.
+ *
+ * Two ways of ending a run that are not two weights of one press. Stop kills
+ * the film in hand — safely: neither of its steps touches the file until the
+ * end, so it is left as it was — and sends it back to the list with the rest.
+ * The other lets that film finish and starts nothing after it, which is what
+ * you would reach for three hours into a four-hour rewrite, when killing it
+ * would throw those hours away.
+ *
+ * Stop is the face because it is what the word on every other Stop in this app
+ * means. The second is what you go looking for, so it waits behind the arrow
+ * for whoever is — and once it is asked, the arrow is where it is taken back.
+ *
+ * One frame, ruled in two, rather than two buttons side by side: two pills
+ * would read as two decisions of equal weight, and these are one decision with
+ * a qualification.
+ */
+function StopRun({
+  run,
+  stopping,
+  onStop,
+  onFinish,
+}: {
+  run: DoviRunState;
+  stopping: boolean;
+  onStop: () => void;
+  onFinish: (finishing: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  useDismiss(open, () => setOpen(false), wrap);
+  const [shown, leaving] = useOverlay(open);
+
+  /**
+   * Nothing behind the film in hand, so letting it finish is what the run was
+   * going to do anyway. Greyed rather than gone, for the reason the selection's
+   * buttons are: the arrow is part of the shape of this control.
+   */
+  const alone = run.queue.length === 0 && !run.finishing;
+
+  return (
+    // Nothing said beside it once the gentler stop is asked: the bar is full at
+    // a laptop's width, and a caption that arrives in it wraps the whole bar
+    // onto a second line under the hand that just pressed. The Queued heading
+    // says it instead, over the films it is about.
+    <div ref={wrap} className="relative flex shrink-0">
+      {/* Written out rather than built from `BUTTON.danger`, which brings a
+          border and a full radius of its own — and two radii in one class
+          string are settled by Tailwind's emit order, not by which was written
+          last. The frame is drawn once here and the halves have none. */}
+      <div
+        className={`flex ${CONTROL_H} shrink-0 overflow-hidden rounded-full border border-line`}
+      >
+        <button
+          type="button"
+          onClick={onStop}
+          disabled={stopping}
+          title="Stop the film in hand, leaving it as it was, and end the run"
+          className="inline-flex items-center gap-2 pr-3.5 pl-4 text-sm transition-colors hover:bg-red-500/[0.08] hover:text-red-700 disabled:opacity-40 dark:hover:text-red-300"
+        >
+          {stopping && <Spinner />}
+          Stop
+        </button>
+        <button
+          type="button"
+          onClick={() => setOpen((was) => !was)}
+          disabled={stopping || alone}
+          aria-expanded={open}
+          aria-label="Other ways to stop"
+          title={
+            alone
+              ? "Nothing is waiting behind this film"
+              : run.finishing
+                ? "The run ends after this film"
+                : "Other ways to stop"
+          }
+          className={`grid w-9 place-items-center border-l border-line transition-colors disabled:opacity-40 ${
+            open ? "bg-surface-strong" : "hover:bg-surface-strong"
+          }`}
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+            className={`h-3.5 w-3.5 opacity-60 transition-transform ${
+              open ? "rotate-180" : ""
+            }`}
+          >
+            <path d="M6 9l6 6 6-6" />
+          </svg>
+        </button>
+      </div>
+
+      {/* The menu every other menu here is, hung from the control's end. */}
+      {shown && (
+        <Glass
+          radius={14}
+          className={`${leaving ? "pop-out" : "row-enter"} overlay-pane absolute top-full right-0 z-30 mt-2 w-60 overflow-hidden`}
+        >
+          {run.finishing ? (
+            <MenuAction
+              icon={ICONS.play}
+              label="Keep going after this film"
+              onClick={() => {
+                setOpen(false);
+                onFinish(false);
+              }}
+            />
+          ) : (
+            <MenuAction
+              icon={FINISH_ICON}
+              label="Stop after this film"
+              onClick={() => {
+                setOpen(false);
+                onFinish(true);
+              }}
+            />
+          )}
+        </Glass>
       )}
     </div>
   );
@@ -847,23 +1316,35 @@ export const doviOrder = (
   tasks: DoviTask[],
   sort?: string,
   group?: string,
+  groups = DOVI_GROUPS,
 ): DoviTask[] =>
   orderedBy(
     [...tasks].sort(pickSort(DOVI_SORTS, sort).compare),
-    pickGroup(DOVI_GROUPS, group),
+    pickGroup(groups, group),
   );
 
 export function DoviTasks({
+  mode,
   tasks: unsorted,
+  ruledOut = [],
   keepingEl,
   sort,
   group,
+  groups = DOVI_GROUPS,
   layout,
   selecting = false,
   chosen,
   onChoose,
 }: {
+  /** Which of the two queues this is — see `doviQueueOf`. */
+  mode: RunMode;
   tasks: DoviTask[];
+  /**
+   * The films a read has ruled out, drawn after the rest under "Don't
+   * convert". Convert's alone: they are the answer a read gives when the
+   * answer is no, and a film with that answer has nothing left to read.
+   */
+  ruledOut?: DoviTask[];
   /**
    * Whether a conversion keeps the enhancement layer it discards. Not a
    * per-film fact and not something this list can change — it is here so the
@@ -873,6 +1354,8 @@ export function DoviTasks({
   keepingEl: boolean;
   sort?: string;
   group?: string;
+  /** The cuts this queue offers, which `group` is one of. */
+  groups?: GroupOption<DoviTask>[];
   /** Posters or rows — the fourth thing the listing bar asks. */
   layout: Layout;
   /** Whether the header's Select button is on — see `SelectFilms`. */
@@ -882,7 +1365,7 @@ export function DoviTasks({
   onChoose: (next: ReadonlySet<string>) => void;
 }) {
   const tasks = [...unsorted].sort(pickSort(DOVI_SORTS, sort).compare);
-  const grouping = pickGroup(DOVI_GROUPS, group);
+  const grouping = pickGroup(groups, group);
   // The rows in the order the page draws them, which is what a shift-held
   // click runs along.
   const order = orderedBy(tasks, grouping);
@@ -965,20 +1448,75 @@ export function DoviTasks({
     onChoose(next);
   }
 
+  /**
+   * The films a read said no to, under their own heading after everything
+   * else — on whichever cut the list is in, since "don't" is not one more layer
+   * or one more kind of film but the other half of the answer.
+   *
+   * Nothing to press on them, and nothing to tick. The film's own page says
+   * why in full and keeps the commands for converting one anyway, by hand,
+   * which is the only way this app will — so a row goes there, as this list's
+   * rows always have.
+   */
+  const ruled = ruledOut.length > 0 && (
+    <Grouped
+      items={[...ruledOut].sort(pickSort(DOVI_SORTS, sort).compare)}
+      group={RULED_OUT}
+      note={filmsNote}
+    >
+      {(rows) => (
+        <TaskList layout={layout}>
+          {rows.map((task, index) => (
+            <TaskItem
+              key={task.path}
+              layout={layout}
+              task={task}
+              index={order.length + index}
+              chips={
+                <>
+                  <Chip>Profile 7</Chip>
+                  {task.el && EL_LABEL[task.el] && (
+                    <Chip title={EL_TITLE[task.el]}>{EL_LABEL[task.el]}</Chip>
+                  )}
+                  <span className="text-xs opacity-40">
+                    {size(task.sizeBytes)} · converting would clip its
+                    highlights
+                  </span>
+                </>
+              }
+              facts={[task.el && EL_LABEL[task.el], size(task.sizeBytes)]}
+              factsTitle={task.el ? EL_TITLE[task.el] : undefined}
+              figure={null}
+            />
+          ))}
+        </TaskList>
+      )}
+    </Grouped>
+  );
+
   if (tasks.length === 0) {
-    return (
-      <EmptyState
-        icon={
-          <>
-            <rect x="3" y="5" width="18" height="14" rx="2" />
-            <path d="M8 9v6h1.5a3 3 0 0 0 0-6H8Z" />
-          </>
-        }
-        title="Nothing to convert"
-      >
-        Every Profile 7 file in the library has either been converted already or
-        holds an enhancement layer worth keeping. Rip another disc and anything
-        dual-layer lands here.
+    // Nothing safe left, and something a read has said not to: that list is
+    // the answer, and an empty state over it would say there was nothing here.
+    if (ruled) return ruled;
+
+    const icon = (
+      <>
+        <rect x="3" y="5" width="18" height="14" rx="2" />
+        <path d="M8 9v6h1.5a3 3 0 0 0 0-6H8Z" />
+      </>
+    );
+
+    return mode === "read" ? (
+      <EmptyState icon={icon} title="Nothing to read">
+        Every Profile 7 file in the library has been read end to end, and each
+        is under Convert — as Safe to convert, or as Don&apos;t convert where
+        the read ruled it out.
+      </EmptyState>
+    ) : (
+      <EmptyState icon={icon} title="Nothing to convert">
+        Every Profile 7 file in the library has been converted already, or is
+        still to be read under Read. Rip another disc and anything dual-layer
+        lands on one list or the other.
       </EmptyState>
     );
   }
@@ -987,282 +1525,284 @@ export function DoviTasks({
     <section className="flex flex-col gap-3">
       <DoviNotices error={error} notice={notice} />
 
-      <Grouped items={tasks} group={grouping} note={filmsNote}>
-        {(rows, offset) => (
-          <TaskList layout={layout}>
-            {rows.map((task, index) => {
-              const i = offset + index;
-              const converting =
-                convert.status === "running" && convert.path === task.path;
-              const reading =
-                pass.status === "running" && pass.path === task.path;
-              // The gap between a pass finishing and its conversion starting, which
-              // is a round trip long and would otherwise read as the row stopping.
-              const handing = queued === task.path && !reading && !converting;
-              const active = converting || reading || handing;
-              /**
-               * Whether this row offers the question rather than the answer. A MEL
-               * has nothing a full read could turn up, so it converts on one click;
-               * anything else with unread frames could still be ruled out, and a
-               * button labelled Convert on one of those promises a rewrite the
-               * server would refuse once the pass came back.
-               */
-              const checkFirst = !task.scanned && task.el !== "mel";
+      {/* The gap `Grouped` parts its own sections by, so "Don't convert" sits
+          under the last of them as one more. */}
+      <div className="flex flex-col gap-14">
+        <Grouped items={tasks} group={grouping} note={filmsNote}>
+          {(rows, offset) => (
+            <TaskList layout={layout}>
+              {rows.map((task, index) => {
+                const i = offset + index;
+                const converting =
+                  convert.status === "running" && convert.path === task.path;
+                const reading =
+                  pass.status === "running" && pass.path === task.path;
+                // The gap between a pass finishing and its conversion starting, which
+                // is a round trip long and would otherwise read as the row stopping.
+                const handing = queued === task.path && !reading && !converting;
+                const active = converting || reading || handing;
+                /** Whether this row offers the read rather than the rewrite. */
+                const checkFirst = checksFirst(task);
+                /** What that read is for, which differs by layer. */
+                const readTitle =
+                  task.el === "mel"
+                    ? "Reads every frame to confirm the Dolby Vision layer runs the whole film. Nothing is written."
+                    : "Reads every frame to settle whether converting would clip anything. Nothing is written.";
 
-              const percent = converting
-                ? (convert.percent ?? 0)
-                : reading
-                  ? pass.percent
-                  : 0;
+                const percent = converting
+                  ? (convert.percent ?? 0)
+                  : reading
+                    ? pass.percent
+                    : 0;
 
-              /**
-               * The one thing this list offers, as the rows draw it.
-               *
-               * Bordered rather than filled: twelve filled buttons down a list
-               * is a column of black blobs, and the emphasis the console's own
-               * button earns comes from being the one thing on that page.
-               *
-               * The width comes from whatever holds it and not from the word in
-               * it, because a list where some say Check and some say Convert
-               * was a ragged edge of pills, each a different size for a reason
-               * nobody reading a column of them can see.
-               *
-               * Rows only now. The word is worth its line here — Check and
-               * Convert are different promises, and a row has room to say which
-               * — but under a poster it was a pill in a grid of pictures, and
-               * the tile says it as a mark in the corner instead, with the
-               * whole sentence on the tooltip. See `TileMark`.
-               */
-              const convertButton = (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    // The row navigates; this does not.
-                    e.stopPropagation();
-                    // A check writes nothing, so it runs on the click. Only
-                    // the rewrite is worth stopping to confirm.
-                    if (checkFirst) void check(task);
-                    else setAsking(task);
-                  }}
-                  disabled={busy || task.offline}
-                  title={
-                    task.offline
-                      ? "The drive this file lives on is not connected"
-                      : busy
-                        ? "Something is already rewriting a file — wait for it"
-                        : checkFirst
-                          ? "Reads every frame to settle whether converting would clip anything. Nothing is written."
-                          : task.scanned
-                            ? "Rewrite as Profile 8.1, keeping the original"
-                            : "Read every frame, then rewrite as Profile 8.1"
-                  }
-                  className={`${BUTTON.secondary} w-full`}
-                >
-                  {checkFirst ? "Check" : "Convert"}
-                </button>
-              );
+                /**
+                 * The one thing this list offers, as the rows draw it.
+                 *
+                 * Bordered rather than filled: twelve filled buttons down a list
+                 * is a column of black blobs, and the emphasis the console's own
+                 * button earns comes from being the one thing on that page.
+                 *
+                 * The width comes from whatever holds it and not from the word in
+                 * it, because a list where some say Check and some say Convert
+                 * was a ragged edge of pills, each a different size for a reason
+                 * nobody reading a column of them can see.
+                 *
+                 * Rows only now. The word is worth its line here — Check and
+                 * Convert are different promises, and a row has room to say which
+                 * — but under a poster it was a pill in a grid of pictures, and
+                 * the tile says it as a mark in the corner instead, with the
+                 * whole sentence on the tooltip. See `TileMark`.
+                 */
+                const convertButton = (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      // The row navigates; this does not.
+                      e.stopPropagation();
+                      // A check writes nothing, so it runs on the click. Only
+                      // the rewrite is worth stopping to confirm.
+                      if (checkFirst) void check(task);
+                      else setAsking(task);
+                    }}
+                    disabled={busy || task.offline}
+                    title={
+                      task.offline
+                        ? "The drive this file lives on is not connected"
+                        : busy
+                          ? "Something is already rewriting a file — wait for it"
+                          : checkFirst
+                            ? readTitle
+                            : task.scanned
+                              ? "Rewrite as Profile 8.1, keeping the original"
+                              : "Read every frame, then rewrite as Profile 8.1"
+                    }
+                    className={`${BUTTON.secondary} w-full`}
+                  >
+                    {checkFirst ? "Read" : "Convert"}
+                  </button>
+                );
 
-              /** What the job is doing, in the words the row prints under it. */
-              const stage = converting
-                ? [
-                    `Converting to Profile 8.1 · step ${convert.step} of ${convert.steps}`,
-                    convert.label,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : reading
-                  ? `Reading every frame · ${Math.round(pass.percent)}%${
-                      pass.frames ? ` · ${pass.frames} frames` : ""
-                    }`
-                  : "Starting the conversion…";
+                /** What the job is doing, in the words the row prints under it. */
+                const stage = converting
+                  ? [
+                      `Converting to Profile 8.1 · step ${convert.step} of ${convert.steps}`,
+                      convert.label,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : reading
+                    ? `Reading every frame · ${Math.round(pass.percent)}%${
+                        pass.frames ? ` · ${pass.frames} frames` : ""
+                      }`
+                    : "Starting the conversion…";
 
-              return (
-                <TaskItem
-                  key={task.path}
-                  layout={layout}
-                  task={task}
-                  index={i}
-                  /*
-                   * In the choosing mode the tile is the box, and the film's
-                   * own page is a press of Cancel away. One already being
-                   * worked on answers neither: it is not waiting to be chosen.
-                   *
-                   * Otherwise a poster opens what the tile could not fit — see
-                   * `DoviDetails`. Only a poster: a row prints every line that
-                   * dialog holds, so its click stays the film's page, which is
-                   * where somebody reading the long form was going anyway.
-                   */
-                  onOpen={
-                    selecting && !active
-                      ? (range) => pick(i, range)
-                      : layout === "grid" && !active
-                        ? () => setReading(task)
-                        : undefined
-                  }
-                  chosen={ticked(task)}
-                  selecting={selecting && !active}
-                  tick={{
-                    checked: ticked(task),
-                    disabled: task.offline,
-                    refusal: task.offline
-                      ? "The drive this file lives on is not connected"
-                      : undefined,
-                    hint: "Shift-click to tick a run of films",
-                    onTick: (range) => pick(i, range),
-                    label: `Convert ${task.title}`,
-                  }}
-                  chips={
-                    <>
-                      <Chip>Profile 7</Chip>
-                      {task.el && EL_LABEL[task.el] && (
-                        <Chip title={EL_TITLE[task.el]}>
-                          {EL_LABEL[task.el]}
-                        </Chip>
-                      )}
-                      <span className="text-xs opacity-40">
-                        {size(task.sizeBytes)}
-                        {task.scanned
-                          ? " · every frame read"
-                          : task.el === "mel"
-                            ? " · converting reads every frame first"
-                            : " · a check reads every frame"}
-                      </span>
-                    </>
-                  }
-                  // The same facts as the library card's own muted line: what a
-                  // file *is*, joined by middle dots. They are chips in a row,
-                  // where they stand among prose and have to be picked out of
-                  // it; a shelf of posters with two outlined boxes under every
-                  // one reads as a form rather than a shelf.
-                  //
-                  // The sentence about what a click will cost goes with them —
-                  // on a tile that is the button's own tooltip, and the one part
-                  // of it worth carrying is the plate on the poster instead.
-                  // No "Profile 7" among them. Every file on this tab is one —
-                  // that is what puts it here — so it was a word printed under
-                  // every poster that told you nothing about the one you were
-                  // looking at. What differs film to film is the layer and the
-                  // size, and those are what is left.
-                  facts={[task.el && EL_LABEL[task.el], size(task.sizeBytes)]}
-                  factsTitle={task.el ? EL_TITLE[task.el] : undefined}
-                  /*
-                   * No plate saying "Read".
-                   *
-                   * It marked the films whose frames have already been read —
-                   * the ones that convert without a pass first. But that is a
-                   * fact about how long the press will take, not about the
-                   * film, and it was drawn as a label on the artwork where it
-                   * read as a tag the film wears. The mark that starts the job
-                   * says it instead, in its tooltip, at the moment you are
-                   * deciding to press it. The row still prints it in words.
-                   */
-                  progress={
-                    active ? (
+                return (
+                  <TaskItem
+                    key={task.path}
+                    layout={layout}
+                    task={task}
+                    index={i}
+                    /*
+                     * In the choosing mode the tile is the box, and the film's
+                     * own page is a press of Cancel away. One already being
+                     * worked on answers neither: it is not waiting to be chosen.
+                     *
+                     * Otherwise a poster opens what the tile could not fit — see
+                     * `DoviDetails`. Only a poster: a row prints every line that
+                     * dialog holds, so its click stays the film's page, which is
+                     * where somebody reading the long form was going anyway.
+                     */
+                    onOpen={
+                      selecting && !active
+                        ? (range) => pick(i, range)
+                        : layout === "grid" && !active
+                          ? () => setReading(task)
+                          : undefined
+                    }
+                    chosen={ticked(task)}
+                    selecting={selecting && !active}
+                    tick={{
+                      checked: ticked(task),
+                      disabled: task.offline,
+                      refusal: task.offline
+                        ? "The drive this file lives on is not connected"
+                        : undefined,
+                      hint: "Shift-click to tick a run of films",
+                      onTick: (range) => pick(i, range),
+                      label: `${VERB[mode]} ${task.title}`,
+                    }}
+                    chips={
                       <>
-                        {/* The transfer list's own bar, because it answers the
+                        <Chip>Profile 7</Chip>
+                        {task.el && EL_LABEL[task.el] && (
+                          <Chip title={EL_TITLE[task.el]}>
+                            {EL_LABEL[task.el]}
+                          </Chip>
+                        )}
+                        <span className="text-xs opacity-40">
+                          {size(task.sizeBytes)}
+                          {task.scanned
+                            ? " · every frame read"
+                            : " · reading it writes nothing"}
+                        </span>
+                      </>
+                    }
+                    // The same facts as the library card's own muted line: what a
+                    // file *is*, joined by middle dots. They are chips in a row,
+                    // where they stand among prose and have to be picked out of
+                    // it; a shelf of posters with two outlined boxes under every
+                    // one reads as a form rather than a shelf.
+                    //
+                    // The sentence about what a click will cost goes with them —
+                    // on a tile that is the button's own tooltip, and the one part
+                    // of it worth carrying is the plate on the poster instead.
+                    // No "Profile 7" among them. Every file on this tab is one —
+                    // that is what puts it here — so it was a word printed under
+                    // every poster that told you nothing about the one you were
+                    // looking at. What differs film to film is the layer and the
+                    // size, and those are what is left.
+                    facts={[task.el && EL_LABEL[task.el], size(task.sizeBytes)]}
+                    factsTitle={task.el ? EL_TITLE[task.el] : undefined}
+                    /*
+                     * No plate saying "Read".
+                     *
+                     * It marked the films whose frames have already been read —
+                     * the ones that convert without a pass first. But that is a
+                     * fact about how long the press will take, not about the
+                     * film, and it was drawn as a label on the artwork where it
+                     * read as a tag the film wears. The mark that starts the job
+                     * says it instead, in its tooltip, at the moment you are
+                     * deciding to press it. The row still prints it in words.
+                     */
+                    progress={
+                      active ? (
+                        <>
+                          {/* The transfer list's own bar, because it answers the
                         same question about the same kind of wait: how far
                         through, read across the row rather than squinted at. */}
-                        <div className="bar-track mt-2.5">
-                          <div
-                            className="bar-fill motion-safe:transition-[width] motion-safe:duration-500"
-                            style={{ width: `${Math.min(100, percent)}%` }}
-                          />
-                        </div>
+                          <div className="bar-track mt-2.5">
+                            <div
+                              className="bar-fill motion-safe:transition-[width] motion-safe:duration-500"
+                              style={{ width: `${Math.min(100, percent)}%` }}
+                            />
+                          </div>
 
-                        <p className="mt-2 text-xs tabular-nums opacity-45">
-                          {stage}
-                        </p>
-                      </>
-                    ) : undefined
-                  }
-                  /*
-                   * Top right, where a tile keeps the one thing it is about:
-                   * the job, started or stopped. The word under the poster is
-                   * the row's — see `TileMark`.
-                   */
-                  badge={
-                    active ? (
-                      <TileMark
-                        kind="stop"
-                        label={`Stop converting ${task.title}`}
-                        title="Stop this — the original is kept either way"
-                        onPress={() => setHalting(task)}
-                      />
-                    ) : (
-                      <TileMark
-                        kind="start"
-                        label={`${checkFirst ? "Check" : "Convert"} ${task.title}`}
-                        disabled={busy || task.offline}
-                        busy={starting && asking?.path === task.path}
-                        title={
-                          task.offline
-                            ? "The drive this file lives on is not connected"
-                            : busy
-                              ? "Something is already rewriting a file — wait for it"
-                              : checkFirst
-                                ? "Reads every frame to settle whether converting would clip anything. Nothing is written."
-                                : task.scanned
-                                  ? "Rewrite as Profile 8.1, keeping the original"
-                                  : "Read every frame, then rewrite as Profile 8.1"
-                        }
-                        onPress={() => {
-                          // A check writes nothing, so it runs on the click.
-                          // Only the rewrite is worth stopping to confirm.
-                          if (checkFirst) void check(task);
-                          else setAsking(task);
-                        }}
-                      />
-                    )
-                  }
-                  /*
-                   * The foot of the poster, drawn the way a transfer in flight
-                   * is drawn — a plate over a white bar. Same question, same
-                   * answer: how far through is this, read at a glance across a
-                   * shelf. See app/downloads/downloads-view.tsx.
-                   *
-                   * The plate says the short of it and carries the whole
-                   * sentence — which step, which tool, how many frames — on its
-                   * tooltip, because a poster is a hundred and eighty pixels
-                   * wide and the row already prints the long form.
-                   */
-                  status={
-                    active ? (
-                      <>
-                        <span
-                          className={`${TILE_READING} max-w-full self-start truncate`}
-                          title={stage}
-                        >
-                          {Math.round(percent)}% ·{" "}
-                          {converting
-                            ? "converting"
-                            : reading
-                              ? "reading frames"
-                              : "starting"}
+                          <p className="mt-2 text-xs tabular-nums opacity-45">
+                            {stage}
+                          </p>
+                        </>
+                      ) : undefined
+                    }
+                    /*
+                     * Top right, where a tile keeps the one thing it is about:
+                     * the job, started or stopped. The word under the poster is
+                     * the row's — see `TileMark`.
+                     */
+                    badge={
+                      active ? (
+                        <TileMark
+                          kind="stop"
+                          label={`Stop converting ${task.title}`}
+                          title="Stop this — the original is kept either way"
+                          onPress={() => setHalting(task)}
+                        />
+                      ) : (
+                        <TileMark
+                          kind="start"
+                          label={`${checkFirst ? "Read" : "Convert"} ${task.title}`}
+                          disabled={busy || task.offline}
+                          busy={starting && asking?.path === task.path}
+                          title={
+                            task.offline
+                              ? "The drive this file lives on is not connected"
+                              : busy
+                                ? "Something is already rewriting a file — wait for it"
+                                : checkFirst
+                                  ? readTitle
+                                  : task.scanned
+                                    ? "Rewrite as Profile 8.1, keeping the original"
+                                    : "Read every frame, then rewrite as Profile 8.1"
+                          }
+                          onPress={() => {
+                            // A check writes nothing, so it runs on the click.
+                            // Only the rewrite is worth stopping to confirm.
+                            if (checkFirst) void check(task);
+                            else setAsking(task);
+                          }}
+                        />
+                      )
+                    }
+                    /*
+                     * The foot of the poster, drawn the way a transfer in flight
+                     * is drawn — a plate over a white bar. Same question, same
+                     * answer: how far through is this, read at a glance across a
+                     * shelf. See app/downloads/downloads-view.tsx.
+                     *
+                     * The plate says the short of it and carries the whole
+                     * sentence — which step, which tool, how many frames — on its
+                     * tooltip, because a poster is a hundred and eighty pixels
+                     * wide and the row already prints the long form.
+                     */
+                    status={
+                      active ? (
+                        <>
+                          <span
+                            className={`${TILE_READING} max-w-full self-start truncate`}
+                            title={stage}
+                          >
+                            {Math.round(percent)}% ·{" "}
+                            {converting
+                              ? "converting"
+                              : reading
+                                ? "reading frames"
+                                : "starting"}
+                          </span>
+                          <div className="bar-track bar-track-thin bar-over">
+                            <div
+                              className="bar-fill motion-safe:transition-[width] motion-safe:duration-500"
+                              style={{ width: `${Math.min(100, percent)}%` }}
+                            />
+                          </div>
+                        </>
+                      ) : undefined
+                    }
+                    figure={
+                      active ? (
+                        <span className="text-sm font-medium tabular-nums">
+                          {Math.round(percent)}%
                         </span>
-                        <div className="bar-track bar-track-thin bar-over">
-                          <div
-                            className="bar-fill motion-safe:transition-[width] motion-safe:duration-500"
-                            style={{ width: `${Math.min(100, percent)}%` }}
-                          />
-                        </div>
-                      </>
-                    ) : undefined
-                  }
-                  figure={
-                    active ? (
-                      <span className="text-sm font-medium tabular-nums">
-                        {Math.round(percent)}%
-                      </span>
-                    ) : (
-                      convertButton
-                    )
-                  }
-                />
-              );
-            })}
-          </TaskList>
-        )}
-      </Grouped>
+                      ) : (
+                        convertButton
+                      )
+                    }
+                  />
+                );
+              })}
+            </TaskList>
+          )}
+        </Grouped>
+        {ruled}
+      </div>
 
       {/* What a tile could not fit, and the press it was standing in for. */}
       {read && (
@@ -1436,6 +1976,24 @@ export const AUDIO_GROUPS: GroupOption<AudioTask>[] = [
   },
 ];
 
+/**
+ * The Films queue's cuts. Every row is a film, so the cut by kind would put
+ * one heading over all of them, and a film is its own title — the two that
+ * are left are none and the languages.
+ */
+export const FILM_AUDIO_GROUPS = AUDIO_GROUPS.filter(
+  (option) => option.key === "none" || option.key === "language",
+);
+
+/**
+ * The Shows queue's, which open a section per show — see the note over
+ * `AUDIO_GROUPS` for why that is the cut this list was always going to want.
+ */
+export const SHOW_AUDIO_GROUPS: GroupOption<AudioTask>[] = [
+  { key: "show", label: "Show", of: (task) => task.title },
+  ...FILM_AUDIO_GROUPS,
+];
+
 /** What a group of these is worth, which is not the same as what it weighs. */
 const freedNote = (tasks: AudioTask[]) =>
   `${tasks.length} · ${size(tasks.reduce((n, t) => n + t.freedBytes, 0))} freed`;
@@ -1454,10 +2012,11 @@ export const audioOrder = (
   tasks: AudioTask[],
   sort?: string,
   group?: string,
+  groups: GroupOption<AudioTask>[] = AUDIO_GROUPS,
 ): AudioTask[] =>
   orderedBy(
     [...tasks].sort(pickSort(AUDIO_SORTS, sort).compare),
-    pickGroup(AUDIO_GROUPS, group),
+    pickGroup(groups, group),
   );
 
 /*
@@ -1704,17 +2263,20 @@ export function AudioQueued({
 }
 
 /**
- * The same section for a run of conversions.
+ * The same section for a run of conversions, or of reads.
  *
  * The figure says how long rather than how much: nothing on this tab saves
- * space, so the row's own size is what a wait is measured in — and whether the
- * film has been read end to end, which is the difference between one job and
- * two on it.
+ * space, so the row's own size is what a wait is measured in — and, on a run of
+ * conversions, whether the film has been read end to end, which is the
+ * difference between one job and two on it. A run of reads has one job on
+ * every film, so there it says nothing.
  */
 export function DoviQueued({
+  mode,
   tasks,
   layout,
 }: {
+  mode: RunMode;
   tasks: DoviTask[];
   layout: Layout;
 }) {
@@ -1734,9 +2296,11 @@ export function DoviQueued({
               )}
               <span className="text-xs opacity-40">
                 {size(task.sizeBytes)}
-                {task.scanned
-                  ? " · every frame read"
-                  : " · every frame is read first"}
+                {mode === "read"
+                  ? ""
+                  : task.scanned
+                    ? " · every frame read"
+                    : " · every frame is read first"}
               </span>
             </>
           }
@@ -1746,30 +2310,27 @@ export function DoviQueued({
             size(task.sizeBytes),
           ]}
           factsTitle={task.el ? EL_TITLE[task.el] : undefined}
-          figure={
-            <span className="text-xs opacity-40">
-              {index === 0 ? "next" : `${index + 1}${ordinal(index + 1)}`}
-            </span>
-          }
-          badge={
-            <span className={TILE_READING}>
-              {index === 0 ? "next" : `${index + 1}${ordinal(index + 1)}`}
-            </span>
-          }
+          // No place in the line — "next", "2nd", "3rd". The list is in the
+          // order the run takes it, which is the whole of what those said, and
+          // a column of ordinals down the right of every row was a figure
+          // standing where the other lists keep the one worth reading.
+          figure={null}
           // How long the wait in front of this one is, which on this tab is the
           // only thing that varies: a film already read converts straight away,
           // and one that is not spends the first half of its turn being read.
           note={
-            <span
-              className={TILE_NOTE}
-              title={
-                task.scanned
-                  ? "Every frame has been read"
-                  : "Every frame is read before this one is converted"
-              }
-            >
-              {task.scanned ? "Read" : "Reads first"}
-            </span>
+            mode === "convert" && (
+              <span
+                className={TILE_NOTE}
+                title={
+                  task.scanned
+                    ? "Every frame has been read"
+                    : "Every frame is read before this one is converted"
+                }
+              >
+                {task.scanned ? "Read" : "Reads first"}
+              </span>
+            )
           }
         />
       ))}
@@ -1870,16 +2431,22 @@ export function SelectFilms({
 
 export function AudioTasks({
   tasks: unsorted,
+  kind,
   sort,
   group,
+  groups = AUDIO_GROUPS,
   layout,
   selecting = false,
   chosen,
   onChoose,
 }: {
   tasks: AudioTask[];
+  /** Which half of the library this list is, where it is only one. */
+  kind?: TaskFilm["kind"];
   sort?: string;
   group?: string;
+  /** The cuts this list offers, since films and shows are cut differently. */
+  groups?: GroupOption<AudioTask>[];
   /** Posters or rows — the fourth thing the listing bar asks. */
   layout: Layout;
   /** Whether the header's Select button is on — see `SelectFilms`. */
@@ -1897,7 +2464,7 @@ export function AudioTasks({
   onChoose: (next: ReadonlySet<string>) => void;
 }) {
   const tasks = [...unsorted].sort(pickSort(AUDIO_SORTS, sort).compare);
-  const grouping = pickGroup(AUDIO_GROUPS, group);
+  const grouping = pickGroup(groups, group);
   // The rows in the order the page draws them, which is what a shift-held
   // click runs along — a grouping cuts the sorted list into sections, and the
   // order down the page is no longer the order of the array above. The same
@@ -1999,9 +2566,13 @@ export function AudioTasks({
         }
         title="No tracks worth removing"
       >
-        Nothing in the library carries audio in a language other than English —
-        or what does is a file whose every track is foreign, which removing
-        would leave silent.
+        {kind === "episode"
+          ? "No episode"
+          : kind === "movie"
+            ? "No film"
+            : "Nothing in the library"}{" "}
+        carries audio in a language other than English — or what does is a file
+        whose every track is foreign, which removing would leave silent.
       </EmptyState>
     );
   }

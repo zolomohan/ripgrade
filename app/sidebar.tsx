@@ -134,13 +134,47 @@ const ACQUIRING = [
     label: "Downloads",
     icon: "M12 4v11m0 0 4-4m-4 4-4-4M4 20h16",
   },
-  // The work itself, while it runs and after it has. A clock face: what this
-  // page is about is jobs against time — how far in, how long it took, when it
-  // ended — and the rail below already spends the arrows.
+];
+
+/**
+ * The work the library can do to its own files, a row for each kind of it.
+ *
+ * These were one row, Jobs, over one page with a tab for each — which put the
+ * conversions three clicks from anywhere and the duplicates on no tab at all,
+ * since a film held twice was only ever a shelf on the dashboard. Each is its
+ * own subject end to end, with what is left, what is running and what ran, so
+ * each is its own place.
+ *
+ * In the same group as Downloads, under it with no rule between. They were
+ * ruled apart for a while, on the argument that what is arriving and what is
+ * being done to what has arrived are different questions — but both are the
+ * library's work in progress, and a rule between them made the rail a stack of
+ * short groups where it had been three.
+ */
+const JOBS = [
+  // The screen with a D on it that the empty conversion list wears.
   {
-    href: "/jobs",
-    label: "Jobs",
-    icon: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3.5 2",
+    href: "/jobs/dolby-vision",
+    label: "Dolby Vision",
+    icon: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 9v6h1.5a3 3 0 0 0 0-6H8z",
+  },
+  // A speaker, less something.
+  {
+    href: "/jobs/strip-tracks",
+    label: "Strip Tracks",
+    icon: "M11 5 6 9H3v6h3l5 4V5zM16 12h5",
+  },
+  // One frame laid over another.
+  {
+    href: "/jobs/duplicates",
+    label: "Duplicates",
+    icon: "M8 8h12v12H8zM16 8V4H4v12h4",
+  },
+  // The bin the cleanup list's own Delete wears.
+  {
+    href: "/jobs/cleanup",
+    label: "Cleanup",
+    icon: "M5 7h14M9.5 7V4.8h5V7M6.9 7l.8 11.5a1.7 1.7 0 0 0 1.7 1.6h5.2a1.7 1.7 0 0 0 1.7-1.6L17.1 7",
   },
 ];
 
@@ -359,7 +393,7 @@ export function Sidebar() {
    * last row it recognised would be saying you are somewhere you are not.
    */
   const here =
-    [...PAGES, ...ACQUIRING, ...TOOLS].find((page) =>
+    [...PAGES, ...ACQUIRING, ...JOBS, ...TOOLS].find((page) =>
       isActive(page.href, pathname),
     )?.href ?? "";
 
@@ -550,7 +584,7 @@ export function Sidebar() {
 
             <SearchTrigger />
 
-            {[PAGES, ACQUIRING, TOOLS].map((group, g) => (
+            {[PAGES, [...ACQUIRING, ...JOBS], TOOLS].map((group, g) => (
               <Fragment key={g}>
                 <Rule />
 

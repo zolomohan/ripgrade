@@ -51,13 +51,15 @@ type Errand = { path: string; fileName: string; then: "convert" | "report" };
  * teach the term — the tooltip does that, and the console spells it out in
  * full.
  *
- * No complex FEL among them: a file whose grade peaks above what the base layer
- * holds is never in this list, because converting it would clip those
- * highlights.
+ * A complex FEL is named for the one list that holds them: Convert's "Don't
+ * convert", where a file whose grade peaks above what the base layer holds is
+ * listed so that a read which ruled one out is seen to have — see
+ * `doviRuledOut` in lib/queue-tasks.ts. It is never on a list that converts.
  */
 export const EL_LABEL: Record<string, string> = {
   mel: "MEL",
   "simple-fel": "FEL",
+  "complex-fel": "Complex FEL",
   unknown: "Layer unread",
 };
 
@@ -65,20 +67,25 @@ export const EL_TITLE: Record<string, string> = {
   mel: "Minimum enhancement layer — nothing in it, so converting loses nothing at all",
   "simple-fel":
     "Full enhancement layer, but graded within the base layer's range — what converting drops is refinement, not picture",
+  "complex-fel":
+    "Full enhancement layer that reconstructs brightness the base layer does not hold — converting would clip those highlights",
   unknown: "No pass has read the enhancement layer yet",
 };
 
 /**
- * Whether this file offers the question rather than the answer.
+ * Whether this file offers the read rather than the rewrite.
  *
- * A MEL has nothing a full read could turn up, so it converts on one click;
- * anything else with unread frames could still be ruled out, and a button
- * labelled Convert on one of those promises a rewrite the server would refuse
- * once the pass came back. Read the same way by every button that offers it,
- * which is the point of it being a function rather than a line each.
+ * Any file not yet read end to end, a MEL included. A FEL's read can rule the
+ * conversion out; a MEL's cannot, but it is still the read that counts the
+ * RPUs, and a layer that stops partway would be lost partway through the
+ * converted file — so the server refuses to convert either on a sample, and a
+ * button labelled Convert on one would promise a rewrite it then declined. A
+ * MEL used to skip Read and be read as the first half of its conversion, which
+ * hid an hour's reading inside a run of rewrites. Read the same way by every
+ * button that offers it, which is the point of it being a function rather
+ * than a line each.
  */
-export const checksFirst = (task: DoviTask) =>
-  !task.scanned && task.el !== "mel";
+export const checksFirst = (task: DoviTask) => !task.scanned;
 
 export function useDoviConvert() {
   const { jobs, apply, subscribe } = useJobs();
@@ -89,8 +96,9 @@ export function useDoviConvert() {
   const [error, setError] = useState<string | null>(null);
   /**
    * What a check found, which is not an error even when it rules the film out —
-   * the row simply leaves the list, and a row that vanishes without a word is
-   * the answer withheld.
+   * the row moves to the foot of Convert, under "Don't convert", or off the
+   * dashboard's shelf, and a row that moves without a word is the answer
+   * withheld.
    */
   const [notice, setNotice] = useState<{ text: string; ok: boolean } | null>(
     null,
@@ -99,9 +107,10 @@ export function useDoviConvert() {
   /**
    * The pass this page is waiting on.
    *
-   * Two errands for one job, because on a MEL the pass is a step of converting
-   * — nothing it can find changes the verdict — while on a FEL it *is* the
-   * verdict, and what follows it is a sentence rather than a rewrite.
+   * Two errands for one job. A check is the pass on its own, and what follows
+   * it is a sentence rather than a rewrite. A conversion that has to read
+   * first is the pass as the first step of a rewrite — the backstop in `run`,
+   * which nothing offers now that every unread film is on Read.
    *
    * Held in a ref as well as in state because the job subscription has to see
    * it without resubscribing every time it changes.
@@ -160,7 +169,7 @@ export function useDoviConvert() {
           intend(null);
 
           // A check reports and stops. The verdict it just settled decides
-          // whether the row keeps its Convert button or leaves the list, and
+          // whether the row gets its Convert button or is ruled out, and
           // either way the reader asked a question and is owed the answer.
           if (errand.then === "report") {
             const verdict = await checkConvertible(errand.path);
@@ -212,10 +221,11 @@ export function useDoviConvert() {
   /**
    * Reads every frame first, when every frame has not been read.
    *
-   * The same two-step the console runs, and reachable for the same reason: only
-   * on a film whose verdict the pass cannot overturn. Anything a full read
-   * could still rule out goes through `check` instead, and comes back here as a
-   * separate click.
+   * A backstop rather than a path anything takes. Every film not read end to
+   * end offers `check` instead — see `checksFirst` — and comes back here as a
+   * separate click once the read has cleared it. The server refuses to convert
+   * on a sample either way, so a press that did arrive here on one gets the
+   * read it was missing rather than a refusal.
    *
    * The dialog that asked is not closed here — the caller owns it, and it is
    * closed either way, so a refusal is read on the list rather than under a

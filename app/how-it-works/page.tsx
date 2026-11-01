@@ -304,8 +304,9 @@ export default function HowItWorks() {
           </h3>
           <p>
             The scan reads a sample, and two things a sample cannot establish
-            are offered on demand from each film&rsquo;s page. It takes minutes
-            rather than milliseconds, because it reads the entire file.
+            are what a full read is for. Every Profile 7 file is read this way
+            before it is converted — a MEL too, for the second of them. It takes
+            minutes rather than milliseconds, because it reads the entire file.
           </p>
           <ul className="flex flex-col gap-2 pl-5 [&>li]:list-disc">
             <li>

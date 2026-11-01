@@ -317,21 +317,27 @@ export function ListingBar<T extends string>({
           the one place it cannot be: this is a scroll container, and a child
           hanging off its left edge is clipped and cannot be scrolled back to.
           Shifting the container takes its padding with it, which is the same
-          eight pixels with nothing lost behind them. */}
-      <div className="no-scrollbar -mr-1 -ml-2 min-w-0 max-w-full overflow-x-auto px-1">
-        <Switch
-          value={tab}
-          onChange={(next) => update({ t: next as T })}
-          // No counts. Numbers across the top read as a scoreboard, and the one
-          // that matters is on the list you are looking at — each says its own
-          // total in its own terms, which "139" never could.
-          //
-          // Copied rather than passed: the tab lists are declared `as const` so
-          // a tab key is a union rather than a string, and the switch takes a
-          // plain array it is free to hold.
-          options={tabs.map(({ key, label }) => ({ key, label }))}
-        />
-      </div>
+          eight pixels with nothing lost behind them.
+
+          Not drawn at all over a page that is one list. The cleanup page is
+          the one that asks: a switch with a single position is a label made
+          to look like a control. */}
+      {tabs.length > 1 && (
+        <div className="no-scrollbar -mr-1 -ml-2 min-w-0 max-w-full overflow-x-auto px-1">
+          <Switch
+            value={tab}
+            onChange={(next) => update({ t: next as T })}
+            // No counts. Numbers across the top read as a scoreboard, and the one
+            // that matters is on the list you are looking at — each says its own
+            // total in its own terms, which "139" never could.
+            //
+            // Copied rather than passed: the tab lists are declared `as const` so
+            // a tab key is a union rather than a string, and the switch takes a
+            // plain array it is free to hold.
+            options={tabs.map(({ key, label }) => ({ key, label }))}
+          />
+        </div>
+      )}
 
       {/* The two questions about the list, and then whatever the page can do to
           it. The queue's Scan pill was taken off this row once for being the
@@ -339,7 +345,15 @@ export function ListingBar<T extends string>({
           it runs is the only one that ignores the once-a-day rule, and without
           it a row that says "checked 20 h ago" is a fact with nothing to do
           about it. It is back, as a slot the bar does not have to understand. */}
-      <div className="flex flex-wrap items-center gap-3">
+      {/* Pushed right on the page with no switch, where this is the row's
+          only child and `justify-between` would leave it on the left. Only
+          there: with a switch beside it, a row that wraps on a phone should
+          start its second line at the edge like every other. */}
+      <div
+        className={`flex flex-wrap items-center gap-3 ${
+          tabs.length > 1 ? "" : "ml-auto"
+        }`}
+      >
         <ListingControls listing={listing} />
         {action}
       </div>

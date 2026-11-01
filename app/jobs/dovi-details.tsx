@@ -101,8 +101,9 @@ export function DoviDetails({
             paragraph about keeping the original — under a button reading
             Convert, beside a row reading "Frames read · Every frame". Three
             ways of saying the same thing, two of them prose. What is left is
-            the case that genuinely surprises: the button says Check, because
-            what a read finds can rule the conversion out.
+            the case that genuinely surprises: the button says Read, because
+            what a read finds can rule the conversion out — or, on a MEL,
+            because converting waits on what only a read can count.
 
             Directly over that button now rather than beside the poster. It was
             in the block that said which film this is, which is the one thing it
@@ -112,8 +113,9 @@ export function DoviDetails({
           <div className="flex flex-col gap-1">
             <p className="text-sm font-medium">Every frame is read first</p>
             <p className="text-xs opacity-55">
-              The layer has not been read, and what a read finds can rule the
-              conversion out. Nothing is written by it.
+              {task.el === "mel"
+                ? "Only the start of the layer has been read, and converting waits on a read that confirms it runs the whole film. Nothing is written by it."
+                : "The layer has not been read, and what a read finds can rule the conversion out. Nothing is written by it."}
             </p>
           </div>
         )}
@@ -141,7 +143,7 @@ export function DoviDetails({
           title={refusal}
           className={`${BUTTON.primary} mt-3 w-full`}
         >
-          {checkFirst ? "Check" : "Convert"}
+          {checkFirst ? "Read" : "Convert"}
         </button>
       </div>
     </Modal>

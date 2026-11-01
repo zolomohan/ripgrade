@@ -75,7 +75,7 @@ export async function deleteCopy(
   // Trash is emptied, and not before.
   const gb = (copy.sizeBytes / 1e9).toFixed(1);
   recordRun({
-    kind: "cleanup",
+    kind: "duplicate",
     title: copy.fileName,
     path: filePath,
     outcome: "done",

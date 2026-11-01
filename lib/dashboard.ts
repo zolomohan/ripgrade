@@ -412,6 +412,11 @@ export type DuplicateFilm = {
   reclaimBytes: number;
   keep: DuplicateCopy;
   drop: DuplicateCopy;
+  /**
+   * When the newest copy arrived, which is when the film became a duplicate —
+   * for the page that can be sorted by it.
+   */
+  addedAt: number;
 };
 
 /** One tile on the "recently added" shelf: a film, or a show that gained some. */
@@ -443,7 +448,7 @@ export type RecentItem = {
  * Films held twice, worst waste first.
  *
  * Films only, deliberately. The same key would find repeated episodes, but the
- * count on this card links to `/library?f=dupes`, and that shelf holds films —
+ * count on this card links to the Duplicates page, and that page holds films —
  * a figure that sent you to a list of a different size is worse than no figure.
  * A show's own repeats are a question about a season, and its page can see
  * them.
@@ -455,6 +460,19 @@ export type RecentItem = {
  * of the ones that would go.
  */
 function duplicates(movies: LibraryItem[]): Dashboard["work"]["duplicates"] {
+  const films = duplicateFilms(movies);
+  return {
+    count: films.length,
+    bytes: films.reduce((n, film) => n + film.reclaimBytes, 0),
+    films: films.slice(0, PAIRS),
+  };
+}
+
+/**
+ * Every film held more than once, worst waste first — the card's six and the
+ * rest of them, for the page that lists them all.
+ */
+export function duplicateFilms(movies: LibraryItem[]): DuplicateFilm[] {
   const copyOf = (item: LibraryItem): DuplicateCopy => ({
     score: item.scores.overall,
     sizeBytes: item.sizeBytes,
@@ -476,15 +494,12 @@ function duplicates(movies: LibraryItem[]): Dashboard["work"]["duplicates"] {
         reclaimBytes: rest.reduce((n, item) => n + item.sizeBytes, 0),
         keep: copyOf(keep),
         drop: copyOf(rest[0]),
+        addedAt: Math.max(...group.map((item) => item.addedAt)),
       };
     })
     .sort((a, b) => b.reclaimBytes - a.reclaimBytes);
 
-  return {
-    count: films.length,
-    bytes: films.reduce((n, film) => n + film.reclaimBytes, 0),
-    films: films.slice(0, PAIRS),
-  };
+  return films;
 }
 
 /**

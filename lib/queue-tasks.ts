@@ -254,10 +254,10 @@ const filmOf = (
  * Dolby Vision: every Profile 7 file worth converting to 8.1.
  *
  * The same verdict the film's own console reaches, and deliberately so: a
- * complex FEL is left out because converting it clips highlights the base layer
- * does not hold, and a film with the original still beside it is out because
- * its conversion has already happened and is waiting on a decision about the
- * backup rather than on this list.
+ * complex FEL is kept apart because converting it clips highlights the base
+ * layer does not hold — see `doviRuledOut` — and a film with the original still
+ * beside it is out because its conversion has already happened and is waiting
+ * on a decision about the backup rather than on this list.
  *
  * A film nothing has read yet stays in. The console starts with a full pass
  * when one is missing and re-checks the verdict against what that pass finds,
@@ -305,9 +305,22 @@ const filmOf = (
  */
 export function libraryTasks(items: LibraryItem[] = getLibrary()): {
   dovi: DoviTask[];
+  /**
+   * The Profile 7 files a read has ruled out: a complex FEL, whose grade peaks
+   * above what the base layer holds.
+   *
+   * Apart from `dovi` rather than among it, because every other reader of that
+   * list is asking what there is to convert — the dashboard's count, its shelf
+   * — and these are the films the answer is no for. The Dolby Vision page is
+   * the one that wants them, under "Don't convert": a read that rules a film
+   * out used to take it off both queues without a word, which left the result
+   * of an hour's reading as a row that had gone missing.
+   */
+  doviRuledOut: DoviTask[];
   audio: AudioTask[];
 } {
   const dovi: DoviTask[] = [];
+  const doviRuledOut: DoviTask[] = [];
   const audio: AudioTask[] = [];
   const artworkOf = artworkReader();
   // Read once for the whole pass rather than per film: it is one setting, and
@@ -357,10 +370,9 @@ export function libraryTasks(items: LibraryItem[] = getLibrary()): {
         : undefined;
     if (
       item.dvProfile === 7 &&
-      el?.kind !== "complex-fel" &&
       !done(backupPathFor(item.path), () => backupBytes(item.path))
     ) {
-      dovi.push({
+      (el?.kind === "complex-fel" ? doviRuledOut : dovi).push({
         ...filmOf(item, facts, !here),
         el: el?.kind,
         scanned: item.dovi?.depth === "full",
@@ -396,6 +408,7 @@ export function libraryTasks(items: LibraryItem[] = getLibrary()): {
 
   return {
     dovi: dovi.sort((a, b) => b.sizeBytes - a.sizeBytes),
+    doviRuledOut: doviRuledOut.sort((a, b) => b.sizeBytes - a.sizeBytes),
     audio: audio.sort((a, b) => b.freedBytes - a.freedBytes),
   };
 }

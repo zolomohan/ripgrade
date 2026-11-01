@@ -10,6 +10,7 @@ import {
   WEIGHTS,
   asShareOfDisc,
   classifyEnhancementLayer,
+  convertRefusal,
   derive,
   discShape,
   languageName,
@@ -674,6 +675,23 @@ test("a clean sample is provisional but a dirty one is conclusive", () => {
   );
   assert.equal(clean?.provisional, true);
   assert.equal(dirty?.provisional, false);
+});
+
+test("a sampled MEL waits for a full read before it converts", () => {
+  // Nothing a read finds changes a MEL's verdict, but only a read counts its
+  // RPUs, so converting one goes through Read like every other layer.
+  const sampled = classifyEnhancementLayer(
+    rpu({ depth: "head", frames: 301, elType: "MEL" }),
+    { maxCll: 1000 },
+  );
+  const read = classifyEnhancementLayer(rpu({ elType: "MEL" }), {
+    maxCll: 1000,
+  });
+  assert.equal(sampled?.kind, "mel");
+  assert.equal(sampled?.provisional, true);
+  assert.match(convertRefusal(7, sampled) ?? "", /Read every frame first/);
+  assert.equal(read?.provisional, false);
+  assert.equal(convertRefusal(7, read), undefined);
 });
 
 test("nothing is claimed without a reading, or for other profiles", () => {

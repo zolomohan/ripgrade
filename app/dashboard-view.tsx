@@ -301,7 +301,7 @@ export function DashboardView({
           {work.dovi.count > 0 && (
             <WorkTile
               index={2}
-              href="/jobs"
+              href="/jobs/dolby-vision"
               label="DV P7 to P8.1"
               value={work.dovi.count}
             />
@@ -310,7 +310,7 @@ export function DashboardView({
           {work.audio.count > 0 && (
             <WorkTile
               index={3}
-              href="/jobs?t=audio"
+              href="/jobs/strip-tracks"
               label="Strip Audio"
               value={work.audio.count}
             />
@@ -373,13 +373,13 @@ export function DashboardView({
           <Card
             title="Duplicates"
             index={1}
-            // Where the rest of them are, on the shelf that already has a
-            // filter for exactly this — the card holds six, and a library that
-            // has been re-ripped a few times has more.
+            // Where the rest of them are, on the page that lists nothing
+            // else — the card holds six, and a library that has been re-ripped
+            // a few times has more.
             action={
               work.duplicates.count > work.duplicates.films.length ? (
                 <Link
-                  href="/library?f=dupes"
+                  href="/jobs/duplicates"
                   className="text-[11px] opacity-45 transition-opacity hover:opacity-80"
                 >
                   All {work.duplicates.count} →

@@ -585,8 +585,28 @@ function CleanupTile({
   );
 }
 
+/**
+ * What a tab of one kind says when it is empty — the tab past All that holds
+ * only that kind, and so can say exactly what is not there.
+ */
+const NONE_OF: Record<CleanupKind, { title: string; body: string }> = {
+  "dovi-backup": {
+    title: "No Profile 7 originals",
+    body: "No converted film still has its original beside it. A conversion keeps one until you decide the new file is the one to live with.",
+  },
+  "audio-backup": {
+    title: "No original audio",
+    body: "No film still has its tracks kept beside it. A track removal keeps the file it rewrote until you decide the tracks are not coming back.",
+  },
+  leftover: {
+    title: "No leftovers",
+    body: "Nothing half written by a job that stopped early. A conversion or a removal killed partway leaves its working files here.",
+  },
+};
+
 export function CleanupList({
   files: unsorted,
+  kind,
   sort,
   group,
   layout,
@@ -595,6 +615,8 @@ export function CleanupList({
   onChoose,
 }: {
   files: CleanupFile[];
+  /** The one kind this list holds, on a tab past All. */
+  kind?: CleanupKind;
   sort?: string;
   group?: string;
   /** Posters or rows — the fourth thing the listing bar asks. */
@@ -688,11 +710,11 @@ export function CleanupList({
             <path d="M6 7l1 12h10l1-12" />
           </>
         }
-        title="Nothing left lying around"
+        title={kind ? NONE_OF[kind].title : "Nothing left lying around"}
       >
-        No originals from a conversion or a track removal, and nothing half
-        written by a job that stopped early. Every rewrite you undo or accept
-        takes its own copy off the drive.
+        {kind
+          ? NONE_OF[kind].body
+          : "No originals from a conversion or a track removal, and nothing half written by a job that stopped early. Every rewrite you undo or accept takes its own copy off the drive."}
       </EmptyState>
     );
   }

@@ -74,6 +74,11 @@ export function jobRows(
           value: count(dvRun.ruledOut),
           quiet: !dvRun.ruledOut,
         },
+        // Only once it has been asked: the rest of the time the run carries on
+        // after this film, which is what a run is and needs no row to say.
+        ...(dvRun.finishing
+          ? [{ label: "After this film", value: "The run ends" }]
+          : []),
       ]
     : [];
 
@@ -91,7 +96,11 @@ export function jobRows(
         // What the reading is the first step of, where it is a step of
         // something: on its own a pass is a question being answered, and in a
         // run it is the half of a conversion that has to happen first.
-        stage: runPlace ? "Before converting it" : undefined,
+        // A read run's passes are the whole job, and say nothing about after.
+        stage:
+          runPlace && dvRun?.mode === "convert"
+            ? "Before converting it"
+            : undefined,
         rows: [
           // One film for the whole pass, so it is the subject rather than the
           // thing in hand this second.
