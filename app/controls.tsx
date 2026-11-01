@@ -1156,6 +1156,9 @@ export const FIELD = {
   // hold is a written option, not a machine string.
   select:
     "cursor-pointer appearance-none rounded-full border border-line bg-transparent py-1 pr-7 pl-3 text-xs outline-none transition-colors focus:border-line-strong",
+  // A name you write rather than a string you paste — a version's label. The
+  // default field's shape, in the reading face, for `select`'s reason.
+  text: "rounded-full border border-line bg-transparent px-4 py-2 text-sm outline-none transition-colors focus:border-line-strong",
 };
 
 /**

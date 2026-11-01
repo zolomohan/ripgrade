@@ -9,6 +9,7 @@ import { filePresent } from "@/lib/convert";
 import { languageName } from "@/lib/derive";
 import { graftOutputPath } from "@/lib/dv-graft";
 import { graftOffer } from "@/lib/dv-graft-plan";
+import { suggestLabels, type VersionPlace } from "@/lib/versions-plan";
 import { findDuplicateGroup, type LibraryItem } from "@/lib/library";
 import { decodeId, posterName } from "@/lib/routes";
 import { canTrash } from "@/lib/system";
@@ -17,6 +18,7 @@ import { size } from "@/app/format";
 import { AddDolbyVision } from "./add-dolby-vision";
 import { BackButton } from "./back-button";
 import { DiscardCopy } from "./discard-copy";
+import { KeepAsVersion } from "./keep-as-version";
 
 export const dynamic = "force-dynamic";
 
@@ -467,9 +469,11 @@ export default async function ComparePage({
                     key={copy.path}
                     className="min-w-52 px-3 pt-1 pb-3 text-left align-bottom"
                   >
+                    {/* A copy kept as a version has been answered, so it is
+                        headed by its name rather than by a verdict on it. */}
                     <span
                       className={`font-display text-lg font-semibold tracking-tight ${
-                        copies.length === 1
+                        copies.length === 1 || copy.version
                           ? ""
                           : i === 0
                             ? "text-emerald-700 dark:text-emerald-300"
@@ -478,9 +482,11 @@ export default async function ComparePage({
                     >
                       {copies.length === 1
                         ? "Your copy"
-                        : i === 0
-                          ? "Keep"
-                          : "Drop"}
+                        : copy.version
+                          ? versionHeading(copy.version)
+                          : i === 0
+                            ? "Keep"
+                            : "Drop"}
                     </span>
                   </th>
                 ))}
@@ -565,14 +571,31 @@ export default async function ComparePage({
                   <td className="px-3 py-3" />
                   {copies.map((copy, i) => (
                     <td key={copy.path} className="px-3 py-3">
-                      <DiscardCopy
-                        path={copy.path}
-                        fileName={copy.fileName}
-                        sizeBytes={copy.sizeBytes}
-                        keep={i === 0}
-                        others={copies.length - 1}
-                        trash={canTrash}
-                      />
+                      <div className="flex flex-wrap gap-2">
+                        {/* Keeping it is the other answer to the same
+                            question, so it stands beside throwing it away —
+                            until it has been given, after which the film's
+                            page is where a version is renamed or let go. */}
+                        {!copy.version && (
+                          <KeepAsVersion
+                            path={copy.path}
+                            fileName={copy.fileName}
+                            listedName={listedInstead(copies, copy).fileName}
+                            suggestions={suggestLabels(
+                              copy,
+                              copies.filter((other) => other !== copy),
+                            )}
+                          />
+                        )}
+                        <DiscardCopy
+                          path={copy.path}
+                          fileName={copy.fileName}
+                          sizeBytes={copy.sizeBytes}
+                          keep={i === 0}
+                          others={copies.length - 1}
+                          trash={canTrash}
+                        />
+                      </div>
                     </td>
                   ))}
                 </tr>
@@ -660,6 +683,27 @@ export default async function ComparePage({
     </main>
   );
 }
+
+/** A version's column heading: its name, and whether it is the listed one. */
+const versionHeading = (version: VersionPlace) =>
+  version.listedAs
+    ? (version.label ?? "Version")
+    : version.label
+      ? `${version.label} · main`
+      : "Main";
+
+/**
+ * The copy the library would list if `copy` were kept as a version: the film's
+ * main copy where it has one, or else the best of the others — the same choice
+ * `keepVersion` makes, so the dialog names the copy that action will pick.
+ */
+const listedInstead = (copies: LibraryItem[], copy: LibraryItem) => {
+  const others = copies.filter((other) => other !== copy);
+  return (
+    others.find((other) => other.version && !other.version.listedAs) ??
+    others[0]
+  );
+};
 
 /** What the Dolby Vision control needs of a copy, and no more — it is a client
     component, and a whole library item is a lot to send for three fields. */

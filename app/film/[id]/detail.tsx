@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { movieId, posterName, showId } from "@/lib/routes";
 import { getEpisodeContext, type ShowEpisode } from "@/lib/shows";
 import {
+  duplicateKey,
   groupIssues,
   languageName,
   openIssues,
@@ -23,7 +24,8 @@ import {
 import { getDisc } from "@/lib/disc";
 import { entryFromSpec, qualityLabel } from "@/lib/disc-entry";
 import { hasJackett } from "@/lib/jackett";
-import { getMovie, type LibraryItem } from "@/lib/library";
+import { findDuplicateGroup, getMovie, type LibraryItem } from "@/lib/library";
+import { suggestLabels } from "@/lib/versions-plan";
 import { canRevealInFinder } from "@/lib/system";
 import { upgradeFor } from "@/lib/upgrade-sweep";
 import { Art } from "@/app/art";
@@ -45,6 +47,7 @@ import { ExtendedCut } from "./extended-cut";
 import { RevealInFinder } from "./reveal-in-finder";
 import { MatchReview } from "./match-review";
 import { RescanSpecs } from "./rescan-specs";
+import { Versions, type VersionCopy } from "./versions";
 import { size } from "@/app/format";
 
 const SEVERITY_TONE: Record<string, string> = {
@@ -173,6 +176,34 @@ const airDate = (iso: string) =>
  * than letting the other link slide across — the first episode's "next" should
  * stay where every other episode's next was.
  */
+/**
+ * One copy's picture, sound and size in a line — the facts versions of a film
+ * differ in, so the Versions panel can tell them apart without a table.
+ */
+function copyFacts(copy: LibraryItem): string {
+  const audio =
+    copy.audio.find((track) => track.atmos || track.dtsx) ??
+    copy.audio.find((track) => track.lossless) ??
+    copy.audio[0];
+  const ratio =
+    copy.aspectRatio ??
+    (copy.width && copy.height ? copy.width / copy.height : undefined);
+
+  return [
+    copy.resolution,
+    copy.hdr === "Dolby Vision"
+      ? `Dolby Vision P${copy.dvProfile ?? "?"}`
+      : copy.hdr,
+    ratio ? `${ratio.toFixed(2)}:1` : undefined,
+    copy.releaseType !== "UNKNOWN" ? copy.releaseType : undefined,
+    audio && `${audio.label}${audio.channels ? ` ${audio.channels}ch` : ""}`,
+    copy.edition,
+    size(copy.sizeBytes),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function EpisodeLink({
   episode,
   direction,
@@ -290,6 +321,28 @@ export async function DetailPage({
   // falling back, the series' — and the version has to be the one belonging to
   // whichever folder actually holds the file.
   const artAt = (own?: string) => (own ? movie.artAt : tv?.show.artAt);
+  // The other copies of this film or episode, for the Versions panel — every
+  // one, kept or not, since a duplicate is answered there too.
+  const copies = findDuplicateGroup(duplicateKey(movie)) ?? [];
+  const versions: VersionCopy[] | undefined =
+    copies.length > 1
+      ? copies.map((copy) => ({
+          path: copy.path,
+          fileName: copy.fileName,
+          href: `/${copy.kind === "episode" ? "episode" : "film"}/${movieId(copy.path)}`,
+          kept: copy.version !== undefined,
+          label: copy.version?.label,
+          listed: copy.version !== undefined && !copy.version.listedAs,
+          current: copy.path === movie.path,
+          facts: copyFacts(copy),
+          score: copy.scores.overall,
+          suggestions: suggestLabels(
+            copy,
+            copies.filter((other) => other !== copy),
+          ),
+        }))
+      : undefined;
+
   // The poster the shelf was showing is the one that should arrive here. An
   // episode borrowing the series' poster is showing the same object the shows
   // grid and the series page show, so it answers to that name instead of its
@@ -605,6 +658,28 @@ export async function DetailPage({
             }
             listedMinutes={movie.tmdb?.runtimeMinutes}
           />
+        )}
+
+        {/* Every copy of this film, where there is more than one: the
+            versions you kept, each under its name, and any duplicate still
+            waiting for an answer. Open, because it is the place the library
+            sends you instead of listing the film twice. */}
+        {versions && (
+          <Panel
+            title="Versions"
+            summary={
+              versions
+                .filter((copy) => copy.kept && copy.label)
+                .map((copy) => copy.label)
+                .join(" · ") || `${versions.length} copies`
+            }
+            open
+          >
+            <Versions
+              copies={versions}
+              noun={movie.kind === "episode" ? "episode" : "film"}
+            />
+          </Panel>
         )}
 
         {/* What is actually inside the Dolby Vision stream */}

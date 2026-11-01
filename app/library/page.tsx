@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { getLibraryFolders } from "@/app/actions";
 import { hasJackett } from "@/lib/jackett";
-import { forShelf, getMovies } from "@/lib/library";
+import { forShelf, getMovies, listed } from "@/lib/library";
 import { forShelfShow, getShows } from "@/lib/shows";
 import { getUpgradeQueue } from "@/lib/upgrade-sweep";
 import { LibraryTabs } from "@/app/library-tabs";
@@ -16,7 +16,8 @@ export const metadata = { title: "Library — Ripgrade" };
 
 export default async function Page() {
   const roots = await getLibraryFolders();
-  const movies = getMovies();
+  // One tile a film, however many versions of it you keep.
+  const movies = listed(getMovies());
   const shows = getShows();
 
   /*

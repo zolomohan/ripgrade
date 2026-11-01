@@ -1,6 +1,6 @@
 import { getCollectionSets } from "@/lib/collections";
 import { getCustomSets } from "@/lib/custom-collections";
-import { getMovies } from "@/lib/library";
+import { getMovies, listed } from "@/lib/library";
 import { CollectionsView } from "./collections-view";
 
 export const metadata = { title: "Collections — Ripgrade" };
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function CollectionsPage() {
   // Read once and handed to both: a set of your own is joined to the library by
   // the same films the TMDb sets are grouped from.
-  const movies = getMovies();
+  const movies = listed(getMovies());
 
   // Held films only for the TMDb half, which costs nothing but a read of the
   // library. What a set is missing is TMDb's answer, and it is asked for on the

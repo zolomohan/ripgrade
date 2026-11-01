@@ -10,6 +10,7 @@ import { duplicateKey } from "./derive";
 import { recordRun } from "./job-history";
 import { findDuplicateGroup, getLibrary } from "./library";
 import { canTrash, missingFileReason, moveToTrash } from "./system";
+import { forgetVersion } from "./versions";
 
 /**
  * Throws away one copy of a film the drive holds more than once.
@@ -67,6 +68,10 @@ export async function deleteCopy(
   db.transaction(() => {
     dropProbe.run(filePath);
     dropMovie.run(filePath);
+    // A version in the Trash is not one of the film's versions any more. The
+    // copies left behind keep theirs, and the best of them is listed if this
+    // was the main one — see `placeVersions`.
+    forgetVersion(filePath);
   })();
 
   // Written down for the reason a discarded original is: it is over before the

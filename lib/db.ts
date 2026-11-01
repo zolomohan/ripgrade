@@ -76,6 +76,18 @@ CREATE TABLE IF NOT EXISTS triage (
   extended_cut  INTEGER
 );
 
+-- Copies of one film or episode you kept on purpose, rather than duplicates
+-- waiting for a decision. Which copies belong together is worked out the way
+-- duplicates are — by title and year, or show and episode — so a row only
+-- says what you decided about one file: what it is called, and whether it is
+-- the copy the library lists. See lib/versions-plan.ts.
+CREATE TABLE IF NOT EXISTS versions (
+  path      TEXT PRIMARY KEY,
+  label     TEXT,
+  main      INTEGER NOT NULL DEFAULT 0,
+  added_at  INTEGER NOT NULL
+);
+
 -- Per-issue decisions, kept from an earlier version of the app that let you
 -- clear issues one at a time. Nothing reads or writes it now; the rows are left
 -- alone rather than dropped, so the decisions survive if it ever comes back.

@@ -7,6 +7,8 @@ import { titleKey } from "./derive";
 import {
   forShelf,
   getEpisodes,
+  getLibrary,
+  listed,
   type LibraryItem,
   type ShelfItem,
 } from "./library";
@@ -160,8 +162,15 @@ function gapsWithin(numbers: number[]): number[] {
  * The episodes arrive as a defaulted parameter for the same reason the library
  * does in `lib/queue-tasks.ts`: a page that wants shows *and* films should read
  * the table once and split it, not read it twice and filter each half.
+ *
+ * Listed episodes by default: an episode kept as two versions is one episode
+ * in its season, and the other is reached from that episode's page. A caller
+ * that needs every file — the task queue, borrowing a show's artwork for each
+ * one — passes them in.
  */
-export function getShows(episodes: LibraryItem[] = getEpisodes()): Show[] {
+export function getShows(
+  episodes: LibraryItem[] = listed(getEpisodes()),
+): Show[] {
   const byShow = new Map<string, LibraryItem[]>();
 
   for (const item of episodes) {
@@ -326,9 +335,14 @@ export function getEpisodeContext(filePath: string):
       next?: ShowEpisode;
     }
   | undefined {
+  // A version behind the main copy is not in its season — the main copy is,
+  // and stands for it. Its page sits where that one does.
+  const listedAs =
+    getLibrary().find((item) => item.path === filePath)?.version?.listedAs ??
+    filePath;
   for (const show of getShows()) {
     for (const season of show.seasons) {
-      const at = season.episodes.findIndex((e) => e.item.path === filePath);
+      const at = season.episodes.findIndex((e) => e.item.path === listedAs);
       if (at === -1) continue;
       return {
         show,

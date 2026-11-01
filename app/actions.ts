@@ -123,6 +123,13 @@ import {
 } from "@/lib/dv-graft";
 import { graftOffer } from "@/lib/dv-graft-plan";
 import {
+  dropVersion,
+  keepAsVersion,
+  labelVersion,
+  makeMainVersion as setMainVersion,
+} from "@/lib/versions";
+import { cleanLabel } from "@/lib/versions-plan";
+import {
   cancelDoviScan,
   getDoviJob,
   startFullDoviScan,
@@ -154,8 +161,10 @@ import {
 } from "@/lib/upgrades";
 import {
   deriveAll,
+  findDuplicateGroup,
   getLibrary,
   getMovies,
+  listed,
   type LibraryItem,
 } from "@/lib/library";
 import { movieId, showId } from "@/lib/routes";
@@ -822,7 +831,8 @@ export async function universalSearch(
   if (!term) return { library: [], discover: [], tmdb };
 
   const needle = term.toLowerCase();
-  const movies = getMovies();
+  // A film kept as versions is found once, as its main copy.
+  const movies = listed(getMovies());
   const shows = getShows();
 
   // Keyed by path so a film found by title and again by TMDb id is one entry.
@@ -2314,6 +2324,106 @@ export async function stopGraft(): Promise<GraftJob> {
 }
 
 // ---------------------------------------------------------------------------
+// Versions
+// ---------------------------------------------------------------------------
+
+/**
+ * Every copy of the film a file belongs to, best first — the group a version
+ * is kept in, worked out the way duplicates are. Read fresh on every call for
+ * the reason `deleteCopy` reads its group again.
+ */
+function copiesOf(moviePath: string): LibraryItem[] {
+  const item = getLibrary().find((movie) => movie.path === moviePath);
+  return item ? (findDuplicateGroup(duplicateKey(item)) ?? []) : [];
+}
+
+type VersionResult = { ok: true } | { ok: false; error: string };
+
+/**
+ * Keeps a duplicate as one of its film's versions, under a name of your own.
+ *
+ * The other copy — the main one, if the film already has one, or else the best
+ * of the rest — is what the library lists from now on, and this one is on its
+ * page. Nothing on the drive changes: this is a decision about how the film is
+ * listed, written down, and walked back by `unkeepVersion`.
+ */
+export async function keepVersion(
+  moviePath: string,
+  label: string,
+): Promise<VersionResult> {
+  if (!knownMoviePath(moviePath)) {
+    return { ok: false, error: "That file is not in the library." };
+  }
+  const copies = copiesOf(moviePath);
+  const others = copies.filter((copy) => copy.path !== moviePath);
+  if (others.length === 0) {
+    return {
+      ok: false,
+      error: "There is no other copy of this film to keep it beside.",
+    };
+  }
+
+  const main =
+    others.find((copy) => copy.version && !copy.version.listedAs) ?? others[0];
+  keepAsVersion(
+    moviePath,
+    cleanLabel(label),
+    main.path,
+    copies.map((copy) => copy.path),
+  );
+  refresh();
+  return { ok: true };
+}
+
+/** Renames a version, the main copy included, or clears its name. */
+export async function renameVersion(
+  moviePath: string,
+  label: string,
+): Promise<VersionResult> {
+  if (!copiesOf(moviePath).find((copy) => copy.path === moviePath)?.version) {
+    return { ok: false, error: "That copy is not kept as a version." };
+  }
+  labelVersion(moviePath, cleanLabel(label));
+  refresh();
+  return { ok: true };
+}
+
+/** Makes a version the copy the library lists for its film. */
+export async function makeMainVersion(
+  moviePath: string,
+): Promise<VersionResult> {
+  const copies = copiesOf(moviePath);
+  if (!copies.find((copy) => copy.path === moviePath)?.version) {
+    return { ok: false, error: "That copy is not kept as a version." };
+  }
+  setMainVersion(
+    moviePath,
+    copies.map((copy) => copy.path),
+  );
+  refresh();
+  return { ok: true };
+}
+
+/**
+ * Turns a version back into a duplicate — listed beside the film again, and
+ * back on the Duplicates page, as it was before it was kept.
+ */
+export async function unkeepVersion(
+  moviePath: string,
+): Promise<VersionResult> {
+  const copies = copiesOf(moviePath);
+  if (!copies.find((copy) => copy.path === moviePath)?.version) {
+    return { ok: false, error: "That copy is not kept as a version." };
+  }
+  dropVersion(
+    moviePath,
+    copies.map((copy) => copy.path),
+  );
+  refresh();
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------
 // Artwork
 // ---------------------------------------------------------------------------
 
@@ -2851,7 +2961,8 @@ export async function searchFilmsForCollection(
   if (!term) return { library: [], discover: [], inSet, tmdb };
 
   const needle = term.toLowerCase();
-  const movies = getMovies();
+  // A film kept as versions is found once, as its main copy.
+  const movies = listed(getMovies());
 
   // Keyed by path so a film found by title and again by TMDb id is one entry.
   const owned = new Map<string, LibraryItem>();

@@ -1,6 +1,6 @@
 import { duplicateFilms } from "@/lib/dashboard";
 import { readLayout } from "@/lib/layout";
-import { getLibrary } from "@/lib/library";
+import { getLibrary, listed } from "@/lib/library";
 import { jobLog } from "../job-log";
 import { DuplicatesView } from "./duplicates-view";
 
@@ -18,7 +18,11 @@ export const dynamic = "force-dynamic";
  */
 export default function DuplicatesPage() {
   const library = getLibrary();
-  const films = duplicateFilms(library.filter((item) => item.kind === "movie"));
+  // A film kept as versions has been answered, and is a duplicate again only
+  // where a copy nobody has answered for sits beside them.
+  const films = duplicateFilms(
+    listed(library).filter((item) => item.kind === "movie"),
+  );
   // A graft is started from the comparison page these films open, so its
   // record is kept here beside the copies thrown away from the same page.
   const { runs } = jobLog(library, ["duplicate", "graft"]);

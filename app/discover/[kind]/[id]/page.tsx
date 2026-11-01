@@ -4,7 +4,7 @@ import { Suspense } from "react";
 
 import { discoverTitleName, getDiscoverTitle } from "@/lib/discover";
 import { hasJackett } from "@/lib/jackett";
-import { getMovies } from "@/lib/library";
+import { getMovies, listed } from "@/lib/library";
 import { movieId, showId } from "@/lib/routes";
 import { getShows } from "@/lib/shows";
 import type { WishKind } from "@/lib/wishlist";
@@ -62,7 +62,7 @@ export default async function DiscoverPage({ params }: Params) {
    * from whatever linked here.
    */
   if (wish === "movie") {
-    const held = getMovies().find((movie) => movie.tmdb?.id === tmdbId);
+    const held = listed(getMovies()).find((movie) => movie.tmdb?.id === tmdbId);
     if (held) redirect(`/film/${movieId(held.path)}`);
   } else {
     const held = getShows().find((show) => show.tmdb?.id === tmdbId);

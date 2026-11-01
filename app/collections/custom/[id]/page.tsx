@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { getCustomSet } from "@/lib/custom-collections";
-import { getMovies } from "@/lib/library";
+import { getMovies, listed } from "@/lib/library";
 import { getWishlistIds } from "@/lib/wishlist";
 import { CustomCollectionView } from "./custom-view";
 
@@ -12,7 +12,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const set = getCustomSet(Number((await params).id), getMovies());
+  const set = getCustomSet(Number((await params).id), listed(getMovies()));
   return { title: `${set?.name ?? "Collection"} — Ripgrade` };
 }
 
@@ -35,7 +35,7 @@ export default async function CustomCollectionPage({
   const id = Number((await params).id);
   if (!Number.isFinite(id)) notFound();
 
-  const set = getCustomSet(id, getMovies());
+  const set = getCustomSet(id, listed(getMovies()));
   if (!set) notFound();
 
   return <CustomCollectionView set={set} wishlisted={[...getWishlistIds()]} />;

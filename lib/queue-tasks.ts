@@ -28,7 +28,7 @@ import type {
 } from "./derive";
 import { recordDiscardedBackup } from "./job-history";
 import { getSubtitlePreference } from "./subtitle-prefs";
-import { getLibrary } from "./library";
+import { getEpisodes, getLibrary } from "./library";
 import type { LibraryItem } from "./library";
 import { reachabilityReader } from "./reach";
 import { getShows } from "./shows";
@@ -188,7 +188,9 @@ type Artwork = {
 function showFacts(): Map<string, Artwork> {
   const byEpisode = new Map<string, Artwork>();
 
-  for (const show of getShows()) {
+  // Every episode file, versions included: each one is work in its own right,
+  // and a version left out here would sit in the queue with no poster.
+  for (const show of getShows(getEpisodes())) {
     const art: Artwork = {
       poster: show.poster,
       posterRemote: show.art.poster,

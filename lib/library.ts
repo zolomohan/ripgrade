@@ -17,6 +17,10 @@ import { getDoviScans } from "./dovi";
 import { getMatches, getTmdbMovies } from "./enrich";
 import { decodeMovieId } from "./routes";
 import { getTriage } from "./triage";
+import { versionRows } from "./versions";
+import { placeVersions, type VersionPlace } from "./versions-plan";
+
+export { isListed, listed } from "./versions-plan";
 
 type ProbeRow = { path: string; size: number; mediainfo: string | null };
 
@@ -159,9 +163,57 @@ export type LibraryItem = Derived & {
    * means without needing a scan history table.
    */
   addedAt: number;
+  /**
+   * Where this file sits among its film's versions, if you kept it as one.
+   * A version behind the main copy carries `listedAs`, and the shelves leave
+   * it off — see `listed`.
+   */
+  version?: VersionPlace;
 };
 
+/**
+ * Every file in the library — versions included. Anything that draws films as
+ * a list wants `listed(...)` of this: a film kept twice as versions is two
+ * files here, because every job that works on files has to see both, and one
+ * film on a shelf.
+ */
 export function getLibrary(): LibraryItem[] {
+  return withVersions(readLibrary());
+}
+
+/**
+ * Marks each file kept as a version with its place among them.
+ *
+ * Grouped the way duplicates are, and only where a group has a row at all —
+ * a library with no versions in it pays for one empty read and nothing else.
+ */
+function withVersions(items: LibraryItem[]): LibraryItem[] {
+  const rows = versionRows();
+  if (rows.size === 0) return items;
+
+  const keys = new Set(
+    items.filter((item) => rows.has(item.path)).map(duplicateKey),
+  );
+  const groups = new Map<string, LibraryItem[]>();
+  for (const item of items) {
+    const key = duplicateKey(item);
+    if (!keys.has(key)) continue;
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+
+  const placed = placeVersions(
+    [...groups.values()].map((group) =>
+      group.map((item) => ({ path: item.path, score: item.scores.overall })),
+    ),
+    rows,
+  );
+  return items.map((item) => {
+    const version = placed.get(item.path);
+    return version ? { ...item, version } : item;
+  });
+}
+
+function readLibrary(): LibraryItem[] {
   const rows = db
     .prepare(
       "SELECT derived, first_seen FROM movies WHERE present = 1 ORDER BY path",

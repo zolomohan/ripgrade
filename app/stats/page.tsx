@@ -1,5 +1,5 @@
 import { enteredDiscIds } from "@/lib/disc";
-import { getMovies } from "@/lib/library";
+import { getMovies, listed } from "@/lib/library";
 import { getShows } from "@/lib/shows";
 import { computeShowStats, computeStats } from "@/lib/stats";
 import { EmptyState } from "@/app/empty-state";
@@ -11,7 +11,7 @@ export const metadata = { title: "Stats — Ripgrade" };
 export const dynamic = "force-dynamic";
 
 export default async function StatsPage() {
-  const stats = computeStats(getMovies(), enteredDiscIds());
+  const stats = computeStats(listed(getMovies()), enteredDiscIds());
   const shows = computeShowStats(getShows());
 
   return (

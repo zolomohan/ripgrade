@@ -3,7 +3,12 @@ import "server-only";
 import { db } from "./db";
 import { duplicateKey } from "./derive";
 import { hasJackett } from "./jackett";
-import { duplicateGroups, getLibrary, type LibraryItem } from "./library";
+import {
+  duplicateGroups,
+  getLibrary,
+  listed,
+  type LibraryItem,
+} from "./library";
 import { alreadyFetching, hasQb } from "./qbittorrent";
 import { folderReachable } from "./reach";
 import { getLibraryRoots } from "./roots";
@@ -222,8 +227,11 @@ const maxOf = (sql: string): number | undefined => {
 export async function getDashboard(): Promise<Dashboard> {
   // The one read. Everything below is handed a slice of this.
   const library = getLibrary();
-  const movies = library.filter((item) => item.kind === "movie");
-  const episodes = library.filter((item) => item.kind === "episode");
+  // The shelves draw a film once however many versions you keep of it; the
+  // work below is about files, and a version is a file like any other.
+  const shelf = listed(library);
+  const movies = shelf.filter((item) => item.kind === "movie");
+  const episodes = shelf.filter((item) => item.kind === "episode");
   const shows = getShows(episodes);
 
   const tasks = libraryTasks(library);

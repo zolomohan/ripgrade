@@ -6,7 +6,7 @@ import { db, getSetting, setSetting } from "./db";
 import { duplicateKey, type ScorableFacts } from "./derive";
 import { discIds, fetchDisc, getDisc, hasDisc } from "./disc";
 import { notifyJobs } from "./job-events";
-import { getMovies, type LibraryItem } from "./library";
+import { getMovies, listed, type LibraryItem } from "./library";
 import { guessFromTitle } from "./release-title";
 import { bestUpgrade, type ScoredRelease } from "./upgrades";
 
@@ -227,7 +227,7 @@ const upsertCheck = () =>
  * once should read the table once, not once per question.
  */
 export function sweepCandidates(
-  movies: LibraryItem[] = getMovies(),
+  movies: LibraryItem[] = listed(getMovies()),
 ): LibraryItem[] {
   return movies.filter((m) => m.tmdb?.id && m.priority !== "None");
 }
@@ -682,7 +682,7 @@ export function upgradeFor(movie: LibraryItem): UpgradeQueueItem | null {
 }
 
 export function getUpgradeQueue(
-  movies: LibraryItem[] = getMovies(),
+  movies: LibraryItem[] = listed(getMovies()),
 ): UpgradeQueueItem[] {
   const rows = db
     .prepare(

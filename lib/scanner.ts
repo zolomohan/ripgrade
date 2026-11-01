@@ -507,7 +507,8 @@ function knownUnder(root: string): number {
  * off the "recently added" shelf.
  *
  * The rest is what you decided about the film: its match, including a manual
- * correction; its triage; where the sweep got to; a set of your own it was
+ * correction; its triage; whether you kept it as a version, and under what
+ * name; where the sweep got to; a set of your own it was
  * filed in by path. Each is cleared at the new path first, since match rows
  * outlive their files on purpose and a name that was used before may still
  * have one.
@@ -521,6 +522,8 @@ const carryRows = () => {
     "UPDATE tmdb_matches SET path = @to WHERE path = @from",
     "DELETE FROM triage WHERE path = @to",
     "UPDATE triage SET path = @to WHERE path = @from",
+    "DELETE FROM versions WHERE path = @to",
+    "UPDATE versions SET path = @to WHERE path = @from",
     "DELETE FROM issue_acks WHERE path = @to",
     "UPDATE issue_acks SET path = @to WHERE path = @from",
     "DELETE FROM upgrade_checks WHERE path = @to",

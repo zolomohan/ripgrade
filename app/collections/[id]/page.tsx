@@ -7,7 +7,7 @@ import { BackButton } from "@/app/film/[id]/back-button";
 import { collectionAverage, SetScoreRing } from "@/app/collections/set-score";
 import { getCollectionSet } from "@/lib/collections";
 import { collectionMetaName, collectionTitleName } from "@/lib/routes";
-import { getMovies } from "@/lib/library";
+import { getMovies, listed } from "@/lib/library";
 import { getWishlistIds } from "@/lib/wishlist";
 import { CollectionView } from "./collection-view";
 
@@ -18,7 +18,7 @@ export async function generateMetadata({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const set = await getCollectionSet(Number((await params).id), getMovies());
+  const set = await getCollectionSet(Number((await params).id), listed(getMovies()));
   return { title: `${set?.name ?? "Collection"} — Ripgrade` };
 }
 
@@ -32,7 +32,7 @@ export default async function CollectionPage({
 
   // Always asked, unlike the list: you opened this one, which is the whole
   // signal that its missing half is worth fetching.
-  const set = await getCollectionSet(id, getMovies());
+  const set = await getCollectionSet(id, listed(getMovies()));
   if (!set) notFound();
 
   const average = collectionAverage(set.owned);
