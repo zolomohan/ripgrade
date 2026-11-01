@@ -47,9 +47,11 @@ import { db } from "./db";
  * What a row was. `duplicate` is a copy of a film thrown away from the page
  * that compares it — a cleanup too, but one the Duplicates page keeps the
  * record of rather than the Cleanup page, since that is where it is asked for.
+ * `graft` is the other thing that page starts: one copy's Dolby Vision added
+ * to another, as a new file. See lib/dv-graft.ts.
  */
 export type JobKind =
-  "convert" | "strip" | "dovi" | "thumbs" | "cleanup" | "duplicate";
+  "convert" | "strip" | "dovi" | "thumbs" | "cleanup" | "duplicate" | "graft";
 
 /** How it ended. "Running" is the rail's business, not this table's. */
 export type JobOutcome = "done" | "cancelled" | "error";

@@ -102,7 +102,7 @@ function Job({
  * back into place rather than left wherever the leaving ones were appended, or
  * a job ending in the middle would drop to the bottom to do it.
  */
-const ORDER = ["scan", "dovi", "sweep", "thumbs", "convert", "strip"];
+const ORDER = ["scan", "dovi", "sweep", "thumbs", "convert", "strip", "graft"];
 
 /** Matches `--job-out` in globals.css; the two have to agree. */
 const EXIT_MS = 200;

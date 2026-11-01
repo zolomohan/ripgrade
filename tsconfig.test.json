@@ -14,6 +14,7 @@
     "lib/cleanup-names.ts",
     "lib/derive.ts",
     "lib/disc-entry.ts",
+    "lib/dv-graft-plan.ts",
     "lib/infuse-nfo.ts",
     "lib/job-output.ts",
     "lib/held-fate.ts",

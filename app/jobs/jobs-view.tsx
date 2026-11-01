@@ -231,6 +231,8 @@ const KIND_LABEL: Record<string, string> = {
   cleanup: "Cleanup",
   // The other kind with no running half, which the Duplicates page keeps.
   duplicate: "Duplicate removed",
+  // And the job that page starts, which it keeps the record of too.
+  graft: "Dolby Vision added",
 };
 
 /** The outcome, as a word and the colour that word is worth. */
@@ -1178,7 +1180,9 @@ export function JobsView({
         // The sweep is not among them: nothing on these pages changes when one
         // starts or ends, and refreshing for it would re-render the log every
         // time a scan finished.
-        const turned = (["dovi", "convert", "strip", "thumbs"] as const).some(
+        const turned = (
+          ["dovi", "convert", "strip", "graft", "thumbs"] as const
+        ).some(
           (key) =>
             (prev[key].status === "running") !==
             (next[key].status === "running"),

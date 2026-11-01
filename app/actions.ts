@@ -106,10 +106,22 @@ import {
   renameCustomSet,
   type CollectionMember,
 } from "@/lib/custom-collections";
-import { classifyEnhancementLayer, convertRefusal } from "@/lib/derive";
+import {
+  classifyEnhancementLayer,
+  convertRefusal,
+  duplicateKey,
+} from "@/lib/derive";
 import { getDiscoverEpisodes, type DiscoverEpisode } from "@/lib/discover";
 import { deleteCleanupFiles } from "@/lib/queue-tasks";
 import { deleteCopy } from "@/lib/copies";
+import {
+  cancelGraft,
+  getGraftJob,
+  graftOutputPath,
+  startGraft,
+  type GraftJob,
+} from "@/lib/dv-graft";
+import { graftOffer } from "@/lib/dv-graft-plan";
 import {
   cancelDoviScan,
   getDoviJob,
@@ -1170,6 +1182,9 @@ export async function beginFullDoviScan(
   if (getStripJob().status === "running") {
     return { ok: false, error: "Wait for the track removal to finish." };
   }
+  if (getGraftJob().status === "running") {
+    return { ok: false, error: "Wait until the Dolby Vision has been added." };
+  }
 
   // The duration is only used to turn elapsed time into a percentage.
   const movie = getLibrary().find((m) => m.path === moviePath);
@@ -1258,6 +1273,9 @@ export async function beginConvert(
   }
   if (getStripJob().status === "running") {
     return { ok: false, error: "Wait for the track removal to finish." };
+  }
+  if (getGraftJob().status === "running") {
+    return { ok: false, error: "Wait until the Dolby Vision has been added." };
   }
   // One original at a time. dovi_convert would rename the stripped file aside
   // as *its* original, leaving two files each claiming to be what the film was
@@ -1354,6 +1372,9 @@ async function beginDoviBatch(
   if (getStripJob().status === "running") {
     return { ok: false, error: "Wait for the track removal to finish." };
   }
+  if (getGraftJob().status === "running") {
+    return { ok: false, error: "Wait until the Dolby Vision has been added." };
+  }
   const going = getDoviRun();
   if (going) {
     return {
@@ -1395,6 +1416,12 @@ export async function discardBackup(
   }
   if (getStripJob().status === "running") {
     return { ok: false, error: "A track removal is running — wait for it." };
+  }
+  if (getGraftJob().status === "running") {
+    return {
+      ok: false,
+      error: "Dolby Vision is being added to a film — wait for it.",
+    };
   }
 
   try {
@@ -1468,6 +1495,12 @@ export async function restoreOriginal(
   }
   if (getStripJob().status === "running") {
     return { ok: false, error: "A track removal is running — wait for it." };
+  }
+  if (getGraftJob().status === "running") {
+    return {
+      ok: false,
+      error: "Dolby Vision is being added to a film — wait for it.",
+    };
   }
 
   try {
@@ -1719,6 +1752,9 @@ export async function beginRebuildProfile7(
   if (getStripJob().status === "running") {
     return { ok: false, error: "Wait for the track removal to finish." };
   }
+  if (getGraftJob().status === "running") {
+    return { ok: false, error: "Wait until the Dolby Vision has been added." };
+  }
   if (elArchiveBytes(moviePath) === undefined) {
     return {
       ok: false,
@@ -1770,6 +1806,12 @@ export async function discardEnhancementLayer(
   }
   if (getStripJob().status === "running") {
     return { ok: false, error: "A track removal is running — wait for it." };
+  }
+  if (getGraftJob().status === "running") {
+    return {
+      ok: false,
+      error: "Dolby Vision is being added to a film — wait for it.",
+    };
   }
 
   try {
@@ -1870,6 +1912,9 @@ function stripBlocked(): string | undefined {
   if (getStripJob().status === "running") {
     return "A track removal is already running.";
   }
+  if (getGraftJob().status === "running") {
+    return "Dolby Vision is being added to a film — wait for it.";
+  }
   return otherWorkRunning();
 }
 
@@ -1961,6 +2006,12 @@ export async function restoreAudioOriginal(
   if (getStripJob().status === "running") {
     return { ok: false, error: "A track removal is running — wait for it." };
   }
+  if (getGraftJob().status === "running") {
+    return {
+      ok: false,
+      error: "Dolby Vision is being added to a film — wait for it.",
+    };
+  }
   const busy = otherWorkRunning();
   if (busy) return { ok: false, error: busy };
 
@@ -1989,6 +2040,12 @@ export async function discardAudioBackup(
   }
   if (getStripJob().status === "running") {
     return { ok: false, error: "A track removal is running — wait for it." };
+  }
+  if (getGraftJob().status === "running") {
+    return {
+      ok: false,
+      error: "Dolby Vision is being added to a film — wait for it.",
+    };
   }
 
   try {
@@ -2080,6 +2137,12 @@ export async function discardCleanup(
   if (getStripJob().status === "running") {
     return { ok: false, error: "A track removal is running — wait for it." };
   }
+  if (getGraftJob().status === "running") {
+    return {
+      ok: false,
+      error: "Dolby Vision is being added to a film — wait for it.",
+    };
+  }
 
   let result;
   try {
@@ -2145,6 +2208,12 @@ export async function discardCopy(
   if (getStripJob().status === "running") {
     return { ok: false, error: "A track removal is running — wait for it." };
   }
+  if (getGraftJob().status === "running") {
+    return {
+      ok: false,
+      error: "Dolby Vision is being added to a film — wait for it.",
+    };
+  }
   if (getDoviJob().status === "running") {
     return { ok: false, error: "A full pass is running — wait for it." };
   }
@@ -2166,6 +2235,82 @@ export async function discardCopy(
   // and a page that fails to repaint has not failed to delete it.
   refresh();
   return { ok: true, trashed };
+}
+
+/**
+ * Adds one copy's Dolby Vision to another copy of the same film, as a new file
+ * beside it — the compare page's other answer to a film held twice. Hours of
+ * disk on the long path, so it starts a job and returns.
+ *
+ * The pair is worked out again here from the library rather than trusted from
+ * the page, for the reason `deleteCopy` reads its group again: the page may be
+ * an hour old, and either copy may have been converted, stripped or thrown
+ * away since. Refused while anything else is reading or rewriting films — this
+ * reads two of them end to end and writes a third.
+ */
+export async function beginGraft(
+  targetPath: string,
+  donorPath: string,
+): Promise<{ ok: true; job: GraftJob } | { ok: false; error: string }> {
+  if (!knownMoviePath(targetPath) || !knownMoviePath(donorPath)) {
+    return { ok: false, error: "That file is not in the library." };
+  }
+  if (getGraftJob().status === "running") {
+    return {
+      ok: false,
+      error: "Dolby Vision is already being added to a film.",
+    };
+  }
+  if (getConvertJob().status === "running") {
+    return { ok: false, error: "A conversion is running — wait for it." };
+  }
+  if (getStripJob().status === "running") {
+    return { ok: false, error: "A track removal is running — wait for it." };
+  }
+  if (getDoviJob().status === "running") {
+    return { ok: false, error: "A full pass is running — wait for it." };
+  }
+  if (scanBusy()) {
+    return { ok: false, error: "A scan is running — wait for it." };
+  }
+
+  const library = getLibrary();
+  const target = library.find((item) => item.path === targetPath);
+  const donor = library.find((item) => item.path === donorPath);
+  if (!target || !donor || duplicateKey(target) !== duplicateKey(donor)) {
+    return { ok: false, error: "Those two files are not copies of one film." };
+  }
+
+  // Asked of the two alone, so the answer is about this pair and not about
+  // whichever two the group would have picked.
+  const offer = graftOffer([donor, target]);
+  if (offer?.donor.path !== donorPath || offer.target.path !== targetPath) {
+    return {
+      ok: false,
+      error: "Those two copies are not a Dolby Vision copy and an HDR10 one.",
+    };
+  }
+  if (offer.refusal) return { ok: false, error: offer.refusal };
+
+  if (!filePresent(targetPath) || !filePresent(donorPath)) {
+    return {
+      ok: false,
+      error: "One of the two copies is on a drive that is not connected.",
+    };
+  }
+  if (filePresent(graftOutputPath(targetPath))) {
+    return {
+      ok: false,
+      error: "A file with the new copy's name is already beside this one.",
+    };
+  }
+
+  return { ok: true, job: startGraft(targetPath, donorPath) };
+}
+
+/** Stops a graft and sweeps up its working files. Neither copy is touched. */
+export async function stopGraft(): Promise<GraftJob> {
+  return cancelGraft();
 }
 
 // ---------------------------------------------------------------------------

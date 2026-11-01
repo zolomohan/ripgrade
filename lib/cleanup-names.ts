@@ -47,6 +47,14 @@ const LEFTOVERS: { suffix: string; fromStem: boolean }[] = [
   { suffix: ".p81.hevc", fromStem: true },
   { suffix: ".p81.tmp", fromStem: true },
   { suffix: ".audio-strip.tmp", fromStem: false },
+  // A Dolby Vision graft's: the new film before it is named, and the inject
+  // path's three — the RPUs read out of the other copy, this film's video as a
+  // raw stream, and that stream with the RPUs written into it. All named from
+  // the film they are being added to. See lib/dv-graft.ts.
+  { suffix: ".dv-graft.tmp", fromStem: false },
+  { suffix: ".dv-graft.rpu", fromStem: false },
+  { suffix: ".dv-graft-bl.hevc", fromStem: false },
+  { suffix: ".dv-graft-dv.hevc", fromStem: false },
   { suffix: "_bl.hevc", fromStem: true },
   { suffix: "_bl_clean.hevc", fromStem: true },
   { suffix: "_el.hevc", fromStem: true },

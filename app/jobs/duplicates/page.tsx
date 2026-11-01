@@ -19,7 +19,9 @@ export const dynamic = "force-dynamic";
 export default function DuplicatesPage() {
   const library = getLibrary();
   const films = duplicateFilms(library.filter((item) => item.kind === "movie"));
-  const { runs } = jobLog(library, ["duplicate"]);
+  // A graft is started from the comparison page these films open, so its
+  // record is kept here beside the copies thrown away from the same page.
+  const { runs } = jobLog(library, ["duplicate", "graft"]);
 
   return (
     // `flex-1` so an empty list has the window's height to stand in the middle

@@ -4,6 +4,7 @@ import { audioBackupBytes, getStripJob } from "./audio-strip";
 import { getConvertJob, startConvert } from "./convert";
 import { classifyEnhancementLayer, convertRefusal } from "./derive";
 import { getDoviJob, startFullDoviScan } from "./dovi";
+import { getGraftJob } from "./dv-graft";
 import { notifyJobs, subscribeJobs } from "./job-events";
 import { getLibrary } from "./library";
 
@@ -121,7 +122,8 @@ export function getDoviRun(): DoviRunState | null {
 const working = () =>
   getDoviJob().status === "running" ||
   getConvertJob().status === "running" ||
-  getStripJob().status === "running";
+  getStripJob().status === "running" ||
+  getGraftJob().status === "running";
 
 /** Whether this film has been read end to end, rather than sampled. */
 const readFully = (path: string) =>

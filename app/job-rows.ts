@@ -3,6 +3,7 @@
 import {
   stopConvert,
   stopFullDoviScan,
+  stopGraft,
   stopStripAudio,
   stopThumbRebuild,
   stopUpgradeSweep,
@@ -52,7 +53,7 @@ export function jobRows(
   jobs: JobsSnapshot,
   apply: (patch: Partial<JobsSnapshot>) => void,
 ): JobRow[] {
-  const { dovi, convert, strip, sweep, thumbs, dvRun } = jobs;
+  const { dovi, convert, strip, graft, sweep, thumbs, dvRun } = jobs;
   const rows: JobRow[] = [];
 
   /**
@@ -345,6 +346,58 @@ export function jobRows(
           : "The original is kept beside it. Cancelling leaves it untouched.",
       },
       stop: () => stopStripAudio().then((job) => apply({ strip: job })),
+    });
+  }
+
+  if (graft.status === "running") {
+    // Which step of how many, once anyone knows: the count depends on what
+    // comparing the two videos finds, and that is the first step.
+    const place =
+      graft.step && graft.steps
+        ? `step ${graft.step} of ${graft.steps}`
+        : graft.step
+          ? `step ${graft.step}`
+          : undefined;
+    rows.push({
+      key: "graft",
+      path: graft.path,
+      name: "Adding Dolby Vision",
+      percent: graft.percent,
+      detail: {
+        title: "Adding Dolby Vision",
+        percent: graft.percent,
+        stage: [graft.label ?? "Starting", place].filter(Boolean).join(" · "),
+        command: graft.command,
+        output: graft.output,
+        rows: [
+          ...(graft.path
+            ? [{ label: "Building on", value: graft.path, mono: true }]
+            : []),
+          ...(graft.donor
+            ? [{ label: "Dolby Vision from", value: graft.donor, mono: true }]
+            : []),
+          ...(graft.newPath
+            ? [{ label: "New file", value: graft.newPath, mono: true }]
+            : []),
+          ...(graft.method
+            ? [
+                {
+                  label: "How",
+                  value:
+                    graft.method === "copy"
+                      ? "Same video — taking the Dolby Vision copy's video track"
+                      : "Different encode — writing the metadata into this video",
+                },
+              ]
+            : []),
+          ...(graft.frames !== undefined
+            ? [{ label: "Frames", value: count(graft.frames) }]
+            : []),
+        ],
+        startedAt: graft.startedAt,
+        note: "Neither copy is touched. Stopping throws away the half-made file.",
+      },
+      stop: () => stopGraft().then((job) => apply({ graft: job })),
     });
   }
 

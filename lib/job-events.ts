@@ -4,6 +4,7 @@ import type { StripJob } from "./audio-strip";
 import type { ConvertJob } from "./convert";
 import type { DoviJob } from "./dovi";
 import type { DoviRunState } from "./dovi-run";
+import type { GraftJob } from "./dv-graft";
 import type { ScanState } from "./scanner";
 import type { ThumbJob } from "./thumbs";
 import type { SweepJob } from "./upgrade-sweep";
@@ -24,6 +25,8 @@ export type JobsSnapshot = {
   dovi: DoviJob;
   convert: ConvertJob;
   strip: StripJob;
+  /** One copy's Dolby Vision added to another — see lib/dv-graft.ts. */
+  graft: GraftJob;
   sweep: SweepJob;
   thumbs: ThumbJob;
   /**

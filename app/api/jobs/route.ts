@@ -2,6 +2,7 @@ import { getStripJob } from "@/lib/audio-strip";
 import { getConvertJob } from "@/lib/convert";
 import { getDoviJob } from "@/lib/dovi";
 import { getDoviRun } from "@/lib/dovi-run";
+import { getGraftJob } from "@/lib/dv-graft";
 import { subscribeJobs, type JobsSnapshot } from "@/lib/job-events";
 import { getScanState } from "@/lib/scanner";
 import { getThumbJob } from "@/lib/thumbs";
@@ -51,6 +52,7 @@ export function GET(request: Request) {
     dovi: getDoviJob(),
     convert: getConvertJob(),
     strip: getStripJob(),
+    graft: getGraftJob(),
     sweep: getSweepJob(),
     thumbs: getThumbJob(),
     dvRun: getDoviRun(),

@@ -26,6 +26,7 @@ import { themeAttribute } from "@/lib/theme";
 import { getConvertJob } from "@/lib/convert";
 import { getDoviJob } from "@/lib/dovi";
 import { getDoviRun } from "@/lib/dovi-run";
+import { getGraftJob } from "@/lib/dv-graft";
 import { hasQb } from "@/lib/qbittorrent";
 import { getScanState } from "@/lib/scanner";
 import { getThumbJob } from "@/lib/thumbs";
@@ -216,6 +217,7 @@ export default async function RootLayout({
     dovi: getDoviJob(),
     convert: getConvertJob(),
     strip: getStripJob(),
+    graft: getGraftJob(),
     sweep: getSweepJob(),
     thumbs: getThumbJob(),
     dvRun: getDoviRun(),

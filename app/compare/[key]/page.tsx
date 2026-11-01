@@ -1,15 +1,20 @@
 import { notFound } from "next/navigation";
+import path from "node:path";
 
 import { Art } from "@/app/art";
 import { HERO_BOX, HERO_ART, HERO_VEIL } from "@/app/hero-art";
 import { MagnetAction } from "@/app/magnet-action";
 import { queueTheme, STATUS_THEME } from "@/app/score-circle";
+import { filePresent } from "@/lib/convert";
 import { languageName } from "@/lib/derive";
+import { graftOutputPath } from "@/lib/dv-graft";
+import { graftOffer } from "@/lib/dv-graft-plan";
 import { findDuplicateGroup, type LibraryItem } from "@/lib/library";
 import { decodeId, posterName } from "@/lib/routes";
 import { canTrash } from "@/lib/system";
 import { storedHitFor, type StoredHit } from "@/lib/upgrade-sweep";
 import { size } from "@/app/format";
+import { AddDolbyVision } from "./add-dolby-vision";
 import { BackButton } from "./back-button";
 import { DiscardCopy } from "./discard-copy";
 
@@ -310,6 +315,13 @@ export default async function ComparePage({
   const hit =
     copies.length > 1 ? null : storedHitFor(copies.map((c) => c.path));
   const rows = buildRows(copies, hit);
+
+  /*
+   * One copy with Dolby Vision and another with the picture worth keeping,
+   * where there are both — the third way out of a film held twice, after
+   * keeping one and keeping the other. See lib/dv-graft-plan.ts.
+   */
+  const graft = copies.length > 1 ? graftOffer(copies) : undefined;
 
   return (
     <main className="flex flex-col pb-16">
@@ -634,7 +646,25 @@ export default async function ComparePage({
               : "Delete removes one copy for good and leaves the rest; the last copy cannot be deleted from here."
             : "Nothing here deletes anything; removing a file is left to you."}
         </p>
+
+        {graft && (
+          <AddDolbyVision
+            donor={pick(graft.donor)}
+            target={pick(graft.target)}
+            refusal={graft.refusal}
+            newName={path.basename(graftOutputPath(graft.target.path))}
+            made={filePresent(graftOutputPath(graft.target.path))}
+          />
+        )}
       </div>
     </main>
   );
 }
+
+/** What the Dolby Vision control needs of a copy, and no more — it is a client
+    component, and a whole library item is a lot to send for three fields. */
+const pick = (copy: LibraryItem) => ({
+  path: copy.path,
+  fileName: copy.fileName,
+  sizeBytes: copy.sizeBytes,
+});

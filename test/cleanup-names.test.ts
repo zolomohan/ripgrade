@@ -58,6 +58,25 @@ test("mkvmerge's working file keeps the film's whole name", () => {
   assert.equal(found?.fromStem, false);
 });
 
+test("a Dolby Vision graft's working files keep the target's whole name", () => {
+  for (const suffix of [
+    ".dv-graft.tmp",
+    ".dv-graft.rpu",
+    ".dv-graft-bl.hevc",
+    ".dv-graft-dv.hevc",
+  ]) {
+    const found = artefactOf(FILM + suffix);
+    assert.equal(found?.kind, "leftover", suffix);
+    assert.equal(found?.base, FILM, suffix);
+    assert.equal(found?.fromStem, false, suffix);
+  }
+});
+
+test("a finished graft is a film, not a leftover", () => {
+  // The new file is named from the target, and it is the one worth keeping.
+  assert.equal(artefactOf("Dune.2021.2160p.BluRay.REMUX.DV.mkv"), undefined);
+});
+
 test("a rebuild's working files are named from the stem too", () => {
   for (const name of [
     "Dune.2021_bl.hevc",

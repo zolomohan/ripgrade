@@ -4,6 +4,7 @@ import { getStripJob } from "@/lib/audio-strip";
 import { artefactOf } from "@/lib/cleanup-names";
 import { getConvertJob } from "@/lib/convert";
 import { getDoviJob } from "@/lib/dovi";
+import { getGraftJob } from "@/lib/dv-graft";
 import { getJobRuns, type JobKind } from "@/lib/job-history";
 import type { LibraryItem } from "@/lib/library";
 import { filmsByPath, type TaskFilm } from "@/lib/queue-tasks";
@@ -36,7 +37,7 @@ export function jobLog(
    * All three whichever page this is: one is a handful of database reads, and
    * which page a running job belongs on is the view's to say.
    */
-  const running = [getConvertJob(), getDoviJob(), getStripJob()]
+  const running = [getConvertJob(), getDoviJob(), getStripJob(), getGraftJob()]
     .filter((job) => job.status === "running")
     .map((job) => job.path);
 
