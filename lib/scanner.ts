@@ -19,6 +19,7 @@ import { getDoviScans, scanDovi } from "./dovi";
 import { getShows, seasonYear } from "./shows";
 import { enrichShow } from "./tv";
 import { runEnrich } from "./enrich";
+import { writeInfuseMetadata } from "./infuse";
 import { fetchDisc, hasDisc } from "./disc";
 import { fetchSeasonDisc, hasSeasonDisc } from "./tv-disc";
 import { deriveAll, getLibrary, getMovies } from "./library";
@@ -1107,6 +1108,12 @@ export function startScan(
 
         if (pending.length > 0) deriveAll();
       }
+
+      // Every matched film gets its Infuse sidecar written or brought up to
+      // date. Outside the TMDb block on purpose: the records are cached, so a
+      // scan run with no token still has everything a sidecar says. Most films
+      // compare equal and are not touched.
+      await writeInfuseMetadata(getMovies().map((m) => m.path));
 
       await runWishlistPass(searchedLater);
 

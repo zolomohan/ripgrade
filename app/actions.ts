@@ -118,6 +118,7 @@ import {
 } from "@/lib/dovi";
 import { clearDoviRun, getDoviRun, startDoviRun } from "@/lib/dovi-run";
 import { fetchAndCache, setManualMatch } from "@/lib/enrich";
+import { writeInfuseMetadata } from "@/lib/infuse";
 import {
   clearJackettConfig,
   getJackettConfig,
@@ -466,6 +467,7 @@ export async function reprobeMovie(
   try {
     await reprobeFile(moviePath);
     deriveAll();
+    await writeInfuseMetadata([moviePath]);
     refresh();
     return { ok: true };
   } catch (err) {
@@ -587,6 +589,9 @@ export async function confirmMatch(
   try {
     await setManualMatch(moviePath, tmdbId);
     deriveAll();
+    // The sidecar is how Infuse learns the correction; without it the player
+    // keeps whatever its own filename search guessed.
+    await writeInfuseMetadata([moviePath]);
     refresh();
     return { ok: true };
   } catch (err) {
