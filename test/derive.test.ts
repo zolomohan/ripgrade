@@ -324,6 +324,16 @@ test("a professional encoder on a disc release is still a remux", () => {
   assert.equal(d.releaseType, "REMUX");
 });
 
+test("a BDRemux tag is a disc tag, not a web pull", () => {
+  // The "x265" is the codec's name, not the encoder: the stream is ATEME's.
+  const d = derive(
+    "/m/HP3/Harry.Potter.and.the.Prisoner.of.Azkaban.2004.4K.HDR.DV.2160p.BDRemux Ita Eng x265-NAHOM.mkv",
+    65e9,
+    mediainfo({ Encoded_Application: "mkvmerge v99.0" }, { Format: "HEVC", Encoded_Library: "ATEME Titan File 3.8.3 (4.8.3.0)" }),
+  );
+  assert.equal(d.releaseType, "REMUX");
+});
+
 test("a professional encoder without a disc tag is a web pull", () => {
   const d = derive(
     "/m/Abyss/The.Abyss.1989.2160p.AMZN.WEB-DL.DDP5.1.mkv",

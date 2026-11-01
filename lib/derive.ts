@@ -809,7 +809,8 @@ const HOBBY_ENCODERS = /^(x264|x265|SVT-AV1|libaom|HandBrake|MeGUI)/i;
 
 // Deliberately no bare "max" (HBO Max): it matches "Mad Max".
 const WEB_TAGS = /\b(web-?dl|webrip|amzn|nf|dsnp|atvp|hmax|hulu|pcok)\b/;
-const DISC_TAGS = /\b(remux|bluray|blu-ray|uhd|bdrip|brrip)\b/;
+// "BDRemux" is one word, so `\bremux` never fires inside it.
+const DISC_TAGS = /\b(remux|bdremux|bluray|blu-ray|uhd|bdrip|brrip)\b/;
 
 function classifyRelease(
   general: Track,
