@@ -9,7 +9,7 @@ import { PAUSED_STATES, useTransfersByFilm } from "@/app/downloads/live";
 import { TILE_FRAME, TILE_READING } from "@/app/poster-tile";
 import { Heart } from "@/app/heart";
 import { saveWish } from "@/app/wish";
-import { scoreTheme } from "@/app/score-circle";
+import { STATUS_THEME } from "@/app/score-circle";
 import { OVER_ART, RemoveButton, WANTED_ART } from "@/app/tile-button";
 import { pace } from "@/app/collections/collections-view";
 import { stagger } from "@/app/stagger";
@@ -94,9 +94,12 @@ function Held({
             />
           </Link>
 
+          {/* Coloured by the film's verdict, as the library tile is, rather
+              than by the number: a score measured against the film's disc is
+              amber at 80, and the same film should not be green here. */}
           <span
-            className={`pointer-events-none absolute top-2 right-2 rounded-full bg-background/85 px-1.5 py-0.5 font-score text-[11px] font-semibold tabular-nums backdrop-blur ${scoreTheme(owned.score).text}`}
-            title={`${owned.score} of 100`}
+            className={`pointer-events-none absolute top-2 right-2 rounded-full bg-background/85 px-1.5 py-0.5 font-score text-[11px] font-semibold tabular-nums backdrop-blur ${STATUS_THEME[owned.status].text}`}
+            title={`${owned.status} · ${owned.score} of 100`}
           >
             {owned.score}
           </span>

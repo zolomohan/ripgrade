@@ -12,7 +12,7 @@ import {
   TILE_NOTE,
   TILE_READING,
 } from "@/app/poster-tile";
-import { scoreTheme } from "@/app/score-circle";
+import { STATUS_THEME } from "@/app/score-circle";
 import { byTitle, pickSort, type SortOption } from "@/app/sorts";
 import { stagger } from "@/app/stagger";
 import type { DuplicateCopy, DuplicateFilm } from "@/lib/dashboard";
@@ -105,7 +105,7 @@ function CopyLine({
         {label}
       </span>
       <span
-        className={`w-8 shrink-0 font-score text-base leading-none ${scoreTheme(copy.score).text}`}
+        className={`w-8 shrink-0 font-score text-base leading-none ${STATUS_THEME[copy.status].text}`}
       >
         {copy.score}
       </span>

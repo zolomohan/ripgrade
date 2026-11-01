@@ -31,7 +31,7 @@ import {
   queueTheme,
   ScoreBadge,
   SCORE_PLATE,
-  scoreTheme,
+  STATUS_THEME,
 } from "./score-circle";
 import type { UpgradeQueueItem } from "@/lib/upgrade-sweep";
 import { ScanFab } from "./scan-fab";
@@ -814,10 +814,10 @@ function WorkTile({
  * `/compare` gives its losing columns, which is the same page saying the same
  * thing at a smaller size.
  *
- * The score keeps the film's own tone from `scoreTheme` rather than a colour of
- * this panel's choosing: a 91 has one colour in this app, and painting the
- * better copy green and the worse one red would invent a verdict the numbers
- * already carry.
+ * The score keeps the film's own tone — its library verdict, as the shelf
+ * colours it — rather than a colour of this panel's choosing: a copy has one
+ * colour in this app, and painting the better copy green and the worse one red
+ * would invent a verdict the copies already carry.
  *
  * One line each, because the panel is as wide as a poster — 12rem — and this is
  * the glance that says whether the comparison is worth opening, not the
@@ -843,7 +843,7 @@ function DuplicateLine({
       </span>
       <span className="flex items-baseline gap-1.5">
         <span
-          className={`font-score text-base leading-none ${scoreTheme(copy.score).text}`}
+          className={`font-score text-base leading-none ${STATUS_THEME[copy.status].text}`}
         >
           {copy.score}
         </span>
@@ -1285,12 +1285,28 @@ function RecentShelf({ items }: { items: Dashboard["recent"]["added"] }) {
         // name: it is the first on the page, and the queues below repeat each
         // other's films where this one repeats nothing.
         transitionName: posterName(item.posterKey),
-        badge:
-          item.episodes === undefined ? undefined : (
-            <span className={SHELF_READING}>
-              {count(item.episodes)} ep{item.episodes === 1 ? "" : "s"}
-            </span>
-          ),
+        // The plate the poster wears on its own shelf, in that shelf's colours:
+        // a film's score by its verdict, as `/library` draws it, and a show's
+        // average by the plain bands, as `/shows` does. A show keeps its count
+        // of new episodes ahead of it, and the score keeps the corner.
+        badge: (
+          <>
+            {item.episodes !== undefined && (
+              <span className={SHELF_READING}>
+                {count(item.episodes)} ep{item.episodes === 1 ? "" : "s"}
+              </span>
+            )}
+            <ScoreBadge
+              score={item.score}
+              theme={item.status && STATUS_THEME[item.status]}
+              title={
+                item.status
+                  ? `${item.status} · ${item.score} of 100`
+                  : `${item.score} of 100 · average of the episodes held`
+              }
+            />
+          </>
+        ),
       }))}
     />
   );

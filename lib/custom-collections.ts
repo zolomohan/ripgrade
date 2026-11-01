@@ -93,6 +93,7 @@ const ownedOf = (item: LibraryItem): NonNullable<CollectionFilm["owned"]> => ({
   path: item.path,
   resolution: item.resolution,
   score: item.scores.overall,
+  status: item.status,
   poster: item.poster,
   // The chosen artwork's own source before the record's default, exactly as
   // the library tile falls back.

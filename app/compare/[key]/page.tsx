@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Art } from "@/app/art";
 import { HERO_BOX, HERO_ART, HERO_VEIL } from "@/app/hero-art";
 import { MagnetAction } from "@/app/magnet-action";
+import { queueTheme, STATUS_THEME } from "@/app/score-circle";
 import { languageName } from "@/lib/derive";
 import { findDuplicateGroup, type LibraryItem } from "@/lib/library";
 import { decodeId, posterName } from "@/lib/routes";
@@ -42,14 +43,6 @@ const RELEASE_RANK: Record<string, number> = {
   ENCODE: 2,
   UNKNOWN: 1,
 };
-
-/** The show page's verdict tones, for the score in the hero line. */
-const SCORE_TONE = (score: number) =>
-  score >= 78
-    ? "text-emerald-600 dark:text-emerald-400"
-    : score >= 62
-      ? "text-amber-600 dark:text-amber-400"
-      : "text-red-600 dark:text-red-400";
 
 /**
  * A synopsis cut to a length the hero can hold, exactly as the show page cuts
@@ -394,7 +387,10 @@ export default async function ComparePage({
                   .filter(Boolean)
                   .join(" · ")}{" "}
                 ·{" "}
-                <span className={`font-score ${SCORE_TONE(hit.score)}`}>
+                {/* A release is graded as a job, the way every list of
+                    releases grades it — green only where it would close the
+                    question. See `queueTheme`. */}
+                <span className={`font-score ${queueTheme(hit.score).text}`}>
                   {hit.score}/100
                 </span>
                 {hit.score > keep.scores.overall && (
@@ -409,8 +405,11 @@ export default async function ComparePage({
                   .filter(Boolean)
                   .join(" · ")}{" "}
                 ·{" "}
+                {/* The copy you hold, coloured by its verdict as the library
+                    tile colours it: measured against its disc, a 91 can be
+                    amber, and it should not be green on this page alone. */}
                 <span
-                  className={`font-score ${SCORE_TONE(keep.scores.overall)}`}
+                  className={`font-score ${STATUS_THEME[keep.status].text}`}
                 >
                   {keep.scores.overall}/100
                 </span>

@@ -2665,6 +2665,8 @@ export type CollectionCandidate = {
   artAt?: number;
   /** A film you hold has a standing; one you do not, does not. */
   score?: number;
+  /** And the verdict that colours it — see `CollectionFilm["owned"]`. */
+  status?: LibraryItem["status"];
 };
 
 export type CollectionSearch = {
@@ -2772,6 +2774,7 @@ export async function searchFilmsForCollection(
       posterPath: movie.art.poster,
       artAt: movie.artAt,
       score: movie.scores.overall,
+      status: movie.status,
     }))
     .sort((a, b) => {
       const starts = (hit: CollectionCandidate) =>

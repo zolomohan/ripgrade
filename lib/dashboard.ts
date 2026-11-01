@@ -380,6 +380,8 @@ function scoreOf(scored: LibraryItem[]): number {
  */
 export type DuplicateCopy = {
   score: number;
+  /** The verdict that colours the score, as it does on the shelf. */
+  status: LibraryItem["status"];
   sizeBytes: number;
   resolution: string;
   releaseType: string;
@@ -441,6 +443,18 @@ export type RecentItem = {
    * to change it.
    */
   subtitle?: string;
+  /**
+   * The figure in the tile's corner: a film's own score, or a show's average
+   * across the episodes held — what the library and shows shelves print on the
+   * same poster.
+   */
+  score: number;
+  /**
+   * A film's verdict, which is what colours its score everywhere else in the
+   * library. A show has none, and its average is banded on its own merits, as
+   * the shows shelf bands it.
+   */
+  status?: LibraryItem["status"];
   addedAt: number;
 };
 
@@ -475,6 +489,7 @@ function duplicates(movies: LibraryItem[]): Dashboard["work"]["duplicates"] {
 export function duplicateFilms(movies: LibraryItem[]): DuplicateFilm[] {
   const copyOf = (item: LibraryItem): DuplicateCopy => ({
     score: item.scores.overall,
+    status: item.status,
     sizeBytes: item.sizeBytes,
     resolution: item.resolution,
     releaseType: item.releaseType,
@@ -539,6 +554,8 @@ function recentlyAdded(
     subtitle: [item.year, item.resolution, item.releaseType]
       .filter(Boolean)
       .join(" · "),
+    score: item.scores.overall,
+    status: item.status,
     addedAt: item.addedAt,
   }));
 
@@ -565,6 +582,7 @@ function recentlyAdded(
         `${show.seasons.length} ${show.seasons.length === 1 ? "season" : "seasons"}`,
         `${episodes.length} episodes`,
       ].join(" · "),
+      score: show.score,
       addedAt: newest,
     });
   }

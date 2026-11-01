@@ -42,6 +42,13 @@ export type CollectionFilm = {
     path: string;
     resolution: string;
     score: number;
+    /**
+     * The verdict the library gives this copy, which is what colours its
+     * score — on the scale the score was measured on, so an 80 that is a copy
+     * short of its disc is amber here as it is on the shelf, and not green
+     * because 80 is a fine number on the rubric. See `statusFor`.
+     */
+    status: LibraryItem["status"];
     poster?: string;
     /**
      * The TMDb path behind the chosen artwork — the same fallback the library
@@ -145,6 +152,7 @@ function ownedSets(items: LibraryItem[]): Map<number, CollectionSet> {
           path: item.path,
           resolution: item.resolution,
           score: item.scores.overall,
+          status: item.status,
           poster: item.poster,
           posterSrc: item.art.poster,
           artAt: item.artAt,
@@ -160,6 +168,7 @@ function ownedSets(items: LibraryItem[]): Map<number, CollectionSet> {
           path: item.path,
           resolution: item.resolution,
           score: item.scores.overall,
+          status: item.status,
           poster: item.poster,
           posterSrc: item.art.poster,
           artAt: item.artAt,

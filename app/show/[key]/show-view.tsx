@@ -17,7 +17,7 @@ import { HERO_BOX_SHORT, HERO_ART, HERO_VEIL } from "@/app/hero-art";
 import { DiscReview } from "@/app/film/[id]/disc-review";
 import { ReleaseSearchModal } from "@/app/release-search";
 import { stagger } from "@/app/stagger";
-import { ScoreDial, STATUS_THEME } from "@/app/score-circle";
+import { ScoreDial, scoreTheme, STATUS_THEME } from "@/app/score-circle";
 import { MeasuredScoreDial } from "@/app/score-why";
 import { ScoreRing, SubScore } from "@/app/score-card";
 import { openIssues } from "@/lib/derive";
@@ -44,20 +44,6 @@ import { Glass } from "@/app/glass";
 /** The collections list's rule: fades at both ends, marks where one thing stops. */
 const RULE =
   "h-px shrink-0 bg-gradient-to-r from-transparent via-line-strong to-transparent";
-
-const SCORE_RING = (score: number) =>
-  score >= 78
-    ? "stroke-emerald-500"
-    : score >= 62
-      ? "stroke-amber-500"
-      : "stroke-red-500";
-
-const SCORE_TONE = (score: number) =>
-  score >= 78
-    ? "text-emerald-600 dark:text-emerald-400"
-    : score >= 62
-      ? "text-amber-600 dark:text-amber-400"
-      : "text-red-600 dark:text-red-400";
 
 /** What a season scores: its episodes' verdicts, averaged. */
 const seasonScore = (season: ShowSeason) =>
@@ -351,7 +337,9 @@ function Seasons({
           <div className="flex shrink-0 items-center justify-center gap-5">
             <ScoreRing
               score={score}
-              ring={SCORE_RING(score)}
+              // An average, banded on its own merits as every show score is —
+              // read off the library's bands rather than a copy of them.
+              ring={scoreTheme(score).stroke}
               caption={relative ? "vs disc" : "average"}
             />
             {relative && (
@@ -976,7 +964,7 @@ export function ShowView({
               {show.seasons.length}{" "}
               {show.seasons.length === 1 ? "season" : "seasons"} ·{" "}
               {show.episodeCount} episodes · {size(show.sizeBytes)} ·{" "}
-              <span className={`font-score ${SCORE_TONE(show.score)}`}>
+              <span className={`font-score ${scoreTheme(show.score).text}`}>
                 {show.score}/100
               </span>{" "}
               <span className="opacity-60">average</span>

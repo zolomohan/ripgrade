@@ -13,7 +13,7 @@ import { Art } from "@/app/art";
 import { Bar, BarSearch } from "@/app/controls";
 import { EmptyState } from "@/app/empty-state";
 import { CloseButton, Modal } from "@/app/modal";
-import { scoreTheme } from "@/app/score-circle";
+import { scoreTheme, STATUS_THEME } from "@/app/score-circle";
 import { Spinner } from "@/app/spinner";
 import { stagger } from "@/app/stagger";
 
@@ -96,7 +96,7 @@ function Tile({
             this dialog apart while your eye is on the artwork. */}
         {film.score !== undefined && !inSet && (
           <span
-            className={`absolute top-2 right-2 rounded-full bg-background/85 px-1.5 py-0.5 font-score text-[11px] font-semibold tabular-nums backdrop-blur ${scoreTheme(film.score).text}`}
+            className={`absolute top-2 right-2 rounded-full bg-background/85 px-1.5 py-0.5 font-score text-[11px] font-semibold tabular-nums backdrop-blur ${(film.status ? STATUS_THEME[film.status] : scoreTheme(film.score)).text}`}
           >
             {film.score}
           </span>
