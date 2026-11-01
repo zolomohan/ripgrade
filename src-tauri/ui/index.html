@@ -4,34 +4,21 @@
 <!--
   What is in the window for the second and a half before the server answers.
 
-  Not a loading spinner for a page that is fetching: nothing here is waiting on
-  the network. The Node sidecar is starting — reading a 112MB runtime off disk,
+  Nothing. The Node sidecar is starting — reading a 112MB runtime off disk,
   opening the database, walking the library roots — and this is the window
   already being open while that happens, rather than a bounce in the Dock and
   then a window.
 
+  It used to say so: the name, and "starting up" under it, in the system face.
+  That was a second splash in front of the app's own — app/splash.tsx, the
+  mark and the name in the app's own type — and the first thing anybody saw of
+  the app was the plainer of the two. So it is a dark window and no more, the
+  colour the app's own background is in globals.css, and the first thing drawn
+  in it is the app.
+
   It is replaced by a navigation, not by JavaScript. The Rust host polls the
-  port and calls navigate() the moment it answers, so there is nothing here to
-  keep in step with the app's own splash in app/splash.tsx. The colours are
-  taken from app/globals.css so the two do not flash against each other.
+  port and calls navigate() the moment it answers.
 -->
 <style>
-  :root { --background: #ffffff; --ink: #0b0b0d; }
-  @media (prefers-color-scheme: dark) { :root { --background: #0b0b0d; --ink: #f5f5f7; } }
-  html, body { height: 100%; margin: 0; background: var(--background); }
-  body {
-    display: grid; place-items: center;
-    font: 500 15px/1.4 ui-sans-serif, -apple-system, system-ui, sans-serif;
-    color: var(--ink);
-    -webkit-user-select: none; user-select: none;
-  }
-  .mark { text-align: center; opacity: 0; animation: in .5s ease-out .15s forwards; }
-  .word { font-size: 2.75rem; letter-spacing: -.02em; }
-  .note { margin-top: .75rem; font-size: .8125rem; opacity: .45; }
-  @keyframes in { to { opacity: 1 } }
-  @media (prefers-reduced-motion: reduce) { .mark { animation: none; opacity: 1 } }
+  html, body { height: 100%; margin: 0; background: #0b0b0d; }
 </style>
-<div class="mark">
-  <div class="word">ripgrade</div>
-  <div class="note">starting up</div>
-</div>

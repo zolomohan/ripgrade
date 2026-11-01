@@ -156,10 +156,10 @@ fn wait_then_navigate(handle: tauri::AppHandle, url: String) {
     }
 
     // Ninety seconds is far past a cold start of a 112MB runtime, so reaching
-    // here means the server is not coming. The splash stays up saying "starting
-    // up", which is the one thing that is no longer true — but a window that
-    // lies quietly is better than one that vanishes, and the terminal has the
-    // server's own output for anyone who goes looking.
+    // here means the server is not coming. The window stays dark, as if still
+    // waiting — but a window that waits quietly is better than one that
+    // vanishes, and the terminal has the server's own output for anyone who
+    // goes looking.
     eprintln!("The server did not start listening on {url} within 90s.");
 }
 
@@ -236,7 +236,7 @@ fn main() {
                 }
             };
 
-            // The window opens now, on the bundled splash, rather than after
+            // The window opens now, on the bundled blank page, rather than after
             // the server answers. Same second and a half either way; the
             // difference is whether it is spent looking at a window or at a
             // bouncing Dock icon.
