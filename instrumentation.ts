@@ -25,11 +25,17 @@ export async function register() {
   const { getLibraryRoots } = await import("@/lib/roots");
   const { startScan } = await import("@/lib/scanner");
   const { watchForDrives } = await import("@/lib/held-artwork");
+  const { watchForFinishes } = await import("@/lib/qbittorrent");
 
   // Artwork chosen while a drive was away outlives the process that took it —
   // that is the promise the queue makes — so the waiting starts again here.
   // Nothing is armed when nothing is held, which is almost always.
   watchForDrives();
+
+  // A download that finishes stops seeding then, not the next time somebody
+  // opens the Downloads page. Started before the roots check below: a client
+  // can be connected before any library folder is chosen.
+  watchForFinishes();
 
   try {
     const roots = getLibraryRoots();

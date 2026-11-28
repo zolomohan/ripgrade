@@ -1026,14 +1026,11 @@ export async function getDownloadLog(): Promise<DownloadEntry[]> {
         stamp.run(completedAt, current.state, row.hash);
       } else if (current.done && !completedAt) {
         completedAt = Date.now();
-        stamp.run(completedAt, current.state, row.hash);
-
-        // The payload is on the drive, which is all the app wanted — seeding
-        // is stopped in the same breath the finish is noticed, when the
-        // setting says so. Once, at this stamp: resume it by hand in
-        // qBittorrent and nothing here will stop it again. Fire-and-forget,
-        // because a read should not wait on it.
-        if (getStopSeeding()) void pauseTorrent(row.hash).catch(() => {});
+        // Usually `watchForFinishes` has stamped this already and the row
+        // never reaches here. Where it has not — the app only just started,
+        // or the page read between two of its looks — the read does the
+        // same thing, and `noticeFinish` makes sure only one of them acts.
+        noticeFinish(row.hash, current.state, completedAt);
       } else if (current.state !== row.last_state) {
         stamp.run(completedAt ?? null, current.state, row.hash);
       }
@@ -1104,6 +1101,99 @@ export async function getDownloadLog(): Promise<DownloadEntry[]> {
   });
 
   return entries.sort((a, b) => b.addedAt - a.addedAt);
+}
+
+/**
+ * A finish, stamped once — and seeding stopped at that stamp, where the setting
+ * says so.
+ *
+ * The payload is on the drive, which is all the app wanted, so seeding is
+ * stopped in the same breath the finish is noticed. Once: the stamp is written
+ * only over an empty one, and only the call that wrote it stops the torrent, so
+ * resuming it by hand in qBittorrent is never undone here, and the watcher and
+ * a page read noticing the same finish cannot both act on it. Fire-and-forget,
+ * because neither should wait on the client to come round.
+ */
+function noticeFinish(hash: string, state: string, at: number): void {
+  const { changes } = db
+    .prepare(
+      "UPDATE downloads SET completed_at = ?, last_state = ? WHERE hash = ? AND completed_at IS NULL",
+    )
+    .run(at, state, hash);
+  if (changes > 0 && getStopSeeding()) {
+    void pauseTorrent(hash).catch(() => {});
+  }
+}
+
+/**
+ * Finishes noticed without anybody looking.
+ *
+ * Stopping the seeding used to ride on the Downloads page: the stamp, and the
+ * stop with it, were written by the read that drew the log, so a download that
+ * landed while nobody had the page open went on seeding until somebody did.
+ * The finish is the event, not the visit, so this looks for it on a timer of
+ * its own from the moment the server starts.
+ *
+ * Deliberately narrower than `getDownloadLog`: one call to the client and one
+ * small query, no library or disc reads, because it runs whether or not
+ * anything is downloading. It only acts on torrents the log already knows,
+ * finished and not yet stamped; adopting the client's strays, the `completedOn`
+ * back-fill and everything else the page shows stay with the page's read.
+ * Nothing at all is asked of the client while the setting is off or no client
+ * is configured.
+ */
+export async function stopFinishedSeeding(): Promise<void> {
+  if (!hasQb() || !getStopSeeding()) return;
+
+  const waiting = new Set(
+    (
+      db
+        .prepare("SELECT hash FROM downloads WHERE completed_at IS NULL")
+        .all() as { hash: string }[]
+    ).map((r) => r.hash),
+  );
+  if (waiting.size === 0) return;
+
+  for (const download of await getDownloads()) {
+    if (download.done && waiting.has(download.hash)) {
+      noticeFinish(download.hash, download.state, Date.now());
+    }
+  }
+}
+
+/** Often enough that a finish seeds for seconds, not minutes. */
+const FINISH_LOOK_MS = 15_000;
+
+const globalForFinish = globalThis as unknown as {
+  medlibFinishWatch?: ReturnType<typeof setInterval>;
+};
+
+/** In flight, so a slow client is not asked twice by an impatient timer. */
+let looking = false;
+
+/**
+ * Starts `stopFinishedSeeding` on its timer, once per process — on
+ * `globalThis` so a dev reload does not stack a second one beside the first.
+ */
+export function watchForFinishes(): void {
+  if (globalForFinish.medlibFinishWatch) return;
+
+  const timer = setInterval(() => {
+    if (looking) return;
+    looking = true;
+    stopFinishedSeeding()
+      // The client being away is the ordinary case for a home server; the
+      // next look is the retry, and a log line every fifteen seconds is not.
+      .catch(() => {})
+      .finally(() => {
+        looking = false;
+      });
+  }, FINISH_LOOK_MS);
+
+  // Unreferenced, so watching for finishes never holds the process open by
+  // itself — the same terms `watchForDrives` runs on.
+  timer.unref?.();
+  globalForFinish.medlibFinishWatch = timer;
 }
 
 /**
