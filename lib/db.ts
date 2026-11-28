@@ -228,13 +228,14 @@ CREATE TABLE IF NOT EXISTS library_roots (
 
 -- What the last upgrade sweep found for each film: the one best release, or
 -- nothing, with when it looked. A cache like everything else here — the
--- queue page reads it instead of searching, and a fresh sweep overwrites it.
+-- queue page reads it instead of searching, and a fresh find overwrites it.
 CREATE TABLE IF NOT EXISTS upgrade_checks (
   path          TEXT PRIMARY KEY,
   checked_at    INTEGER NOT NULL,
   -- The copy's score when checked, so a later rescore shows as staleness.
   current_score INTEGER,
-  -- The trimmed best release as JSON, or NULL for "looked, found nothing".
+  -- The trimmed best release as JSON, or NULL for "looked, never found
+  -- anything". A later empty search leaves an earlier find in place.
   best          TEXT
 );
 
@@ -248,7 +249,8 @@ CREATE TABLE IF NOT EXISTS upgrade_checks (
 CREATE TABLE IF NOT EXISTS wishlist_checks (
   tmdb_id    INTEGER PRIMARY KEY,
   checked_at INTEGER NOT NULL,
-  -- The trimmed best release as JSON, or NULL for "looked, found nothing".
+  -- The trimmed best release as JSON, or NULL for "looked, never found
+  -- anything". A later empty search leaves an earlier find in place.
   best       TEXT
 );
 

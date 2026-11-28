@@ -76,8 +76,8 @@ export type WishlistProgress = {
  * Searches the indexers for every wanted film, newest want first.
  *
  * Never throws for one bad title: a film nobody is seeding is a normal answer,
- * stored as "looked, found nothing" so the next scan does not ask again within
- * the day.
+ * stored as "looked, found nothing" (keeping any earlier find) so the next scan
+ * does not ask again within the day.
  */
 export async function searchWishlist(
   options: {
@@ -117,7 +117,10 @@ export async function searchWishlist(
      VALUES (?, ?, ?)
      ON CONFLICT(tmdb_id) DO UPDATE SET
        checked_at = excluded.checked_at,
-       best = excluded.best`,
+       -- A search that comes back empty keeps the last find: seeders come and
+       -- go, and a release that was there yesterday is still worth showing.
+       -- Only a new find replaces it; clearWishlistCheck is the way to forget.
+       best = COALESCE(excluded.best, wishlist_checks.best)`,
   );
 
   let failures = 0;

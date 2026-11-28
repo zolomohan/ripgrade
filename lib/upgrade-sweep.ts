@@ -216,7 +216,12 @@ const upsertCheck = () =>
     ON CONFLICT(path) DO UPDATE SET
       checked_at = excluded.checked_at,
       current_score = excluded.current_score,
-      best = excluded.best
+      -- An empty search keeps the last find rather than wiping it: indexers
+      -- and seeders come and go, and a release found once is still worth
+      -- showing. Only a new find replaces it. The queue re-measures the gain
+      -- against the copy's current score on read, so a kept find that is no
+      -- longer an upgrade drops out on its own.
+      best = COALESCE(excluded.best, upgrade_checks.best)
   `);
 
 /**
