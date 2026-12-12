@@ -25,6 +25,11 @@ export async function register() {
   const { getLibraryRoots } = await import("@/lib/roots");
   const { startScan } = await import("@/lib/scanner");
   const { watchForDrives } = await import("@/lib/held-artwork");
+  const { keepAwakeWhileBusy } = await import("@/lib/keep-awake");
+
+  // Before the scan below, so the scan is one of the jobs it covers: a Mac
+  // that sleeps mid-job pauses the job and drops the library's network mount.
+  keepAwakeWhileBusy();
 
   // Artwork chosen while a drive was away outlives the process that took it —
   // that is the promise the queue makes — so the waiting starts again here.
