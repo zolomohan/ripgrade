@@ -17,6 +17,7 @@
     "lib/dv-graft-plan.ts",
     "lib/infuse-nfo.ts",
     "lib/job-output.ts",
+    "lib/keep-awake-plan.ts",
     "lib/held-fate.ts",
     "lib/moves.ts",
     "lib/release-title.ts",
