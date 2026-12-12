@@ -1,5 +1,7 @@
 import "server-only";
 
+import { existsSync } from "node:fs";
+
 import { audioBackupBytes, getStripJob } from "./audio-strip";
 import { getConvertJob, startConvert } from "./convert";
 import { classifyEnhancementLayer, convertRefusal } from "./derive";
@@ -226,6 +228,17 @@ function pump(): void {
         }
       } else if (pass.status === "error") {
         it.failed += 1;
+        // The film is not there any more, which on a library this size means
+        // the drive is not: a share whose server lost power, a disk pulled.
+        // Every film behind it would fail the same way in the same second, and
+        // a night's run would be over in ten with nothing to show but a page of
+        // errors. Stopped instead: the films it did not reach are still unread,
+        // so the Read queue still holds every one of them.
+        if (!existsSync(path)) {
+          it.done += 1;
+          clearDoviRun();
+          return;
+        }
       }
       // A cancelled pass counts as neither. The run is being stopped, and
       // `waiting` will already be empty — see `clearDoviRun`.

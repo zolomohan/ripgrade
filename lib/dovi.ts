@@ -2,7 +2,7 @@ import "server-only";
 
 import { spawn } from "node:child_process";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -210,15 +210,34 @@ function extractRpu(
     });
 
     let ffDone = false;
+    let ffCode: number | null = null;
     let doviCode: number | null = null;
 
     const settle = () => {
       if (!ffDone || doviCode === null) return;
-      if (doviCode === 0) return resolve({ ok: true });
-      resolve({
-        ok: false,
-        error: doviErr.trim() || ffErr.trim() || `dovi_tool exited ${doviCode}`,
-      });
+      if (doviCode !== 0) {
+        return resolve({
+          ok: false,
+          error:
+            doviErr.trim() || ffErr.trim() || `dovi_tool exited ${doviCode}`,
+        });
+      }
+      // A full read is only whole if ffmpeg reached the end of the file. When
+      // the drive goes away underneath it — a share whose server lost power —
+      // ffmpeg stops with a read error, dovi_tool sees an ordinary end of
+      // input, and exits 0 over however many frames had arrived. Taken at its
+      // word that is a third of a film stored as "every frame read", with a
+      // coverage verdict saying Dolby Vision drops out partway through.
+      // A head scan is exempt: there ffmpeg is meant to die of the broken pipe.
+      if (!opts.limit && ffCode !== 0) {
+        return resolve({
+          ok: false,
+          error: ffErr.trim()
+            ? `The file stopped being readable partway through: ${ffErr.trim()}`
+            : "The file stopped being readable partway through.",
+        });
+      }
+      resolve({ ok: true });
     };
 
     ff.on("error", (err) => {
@@ -226,7 +245,8 @@ function extractRpu(
       ffDone = true;
       settle();
     });
-    ff.on("close", () => {
+    ff.on("close", (code) => {
+      ffCode = code;
       ffDone = true;
       settle();
     });
@@ -237,11 +257,18 @@ function extractRpu(
     });
     dovi.on("close", (code) => {
       doviCode = code ?? -1;
-      // Unconditional, including the ordinary end of a `--limit` scan. Node
-      // holds the read end of this pipe, so ffmpeg never receives EPIPE on its
-      // own — it simply blocks on a full buffer and the scan hangs forever.
-      ff.stdout.destroy();
-      ff.kill();
+      // Always on a head scan, including its ordinary end. Node holds the read
+      // end of this pipe, so ffmpeg never receives EPIPE on its own — it simply
+      // blocks on a full buffer and the scan hangs forever.
+      //
+      // Not after a full read that went well: dovi_tool only finishes one by
+      // reaching the end of its input, so ffmpeg has already closed its output
+      // and is exiting by itself — and its exit code is what says whether it
+      // got to the end of the file. Killing it here would race that code away.
+      if (opts.limit || doviCode !== 0) {
+        ff.stdout.destroy();
+        ff.kill();
+      }
       settle();
     });
   });
@@ -316,6 +343,19 @@ function parseSummary(text: string, depth: DoviDepth): DoviScan {
   };
 }
 
+/** Whether the file can still be opened — false once its drive has gone. */
+export async function reachable(filePath: string): Promise<boolean> {
+  try {
+    await access(filePath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const unreachable = (filePath: string) =>
+  `Can't reach ${path.basename(filePath)} — is the drive it is on connected? Nothing was stored.`;
+
 /**
  * Parses the RPU of one film and stores the result. Returns the scan rather
  * than throwing, so one unreadable file cannot end a library-wide pass.
@@ -376,11 +416,26 @@ export async function scanDovi(
 
     // A cancelled run knows nothing; storing its failure would replace a good
     // head scan with an error.
-    if (!cancelled) saveDoviScan(filePath, scan);
+    if (cancelled) return scan;
+
+    // Nor does a read of a file that is no longer there. A failure is stored
+    // so it is not retried, which is right for a file with no RPU in it and
+    // wrong for a drive that went away: that would overwrite whatever the film
+    // was known to be with "No frames parsed!", and keep the scan from ever
+    // reading its head again. Said instead, and nothing written.
+    if (scan.error && !(await reachable(filePath))) {
+      return { ...scan, error: unreachable(filePath) };
+    }
+
+    saveDoviScan(filePath, scan);
     return scan;
   } catch (err) {
     const scan = fail(err instanceof Error ? err.message : String(err));
-    if (!cancelled) saveDoviScan(filePath, scan);
+    if (cancelled) return scan;
+    if (!(await reachable(filePath))) {
+      return { ...scan, error: unreachable(filePath) };
+    }
+    saveDoviScan(filePath, scan);
     return scan;
   } finally {
     stopCurrent = undefined;
