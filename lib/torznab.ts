@@ -11,6 +11,8 @@
  * key, because this half is pure and is where the parsing mistakes would live.
  */
 
+import { createHash } from "node:crypto";
+
 export type IndexerResult = {
   /** The release name — the only description of quality an indexer gives. */
   title: string;
@@ -122,13 +124,13 @@ export function infoHashOf(magnet: string): string | undefined {
 /**
  * A magnet made from wherever Jackett's download URL landed.
  *
- * Two kinds of indexer answer here. Where the tracker publishes magnets,
- * Jackett redirects straight to one and there is nothing to do but take it —
- * trackers and all, which is more than a magnet built from a bare hash would
- * have carried. Where it publishes torrent files instead, the redirect goes to
- * a cache that addresses them by hash — itorrents.org/torrent/<HASH>.torrent —
- * and those are the same forty characters a magnet would have named, so one
- * can be built rather than the file fetched and decoded.
+ * Where the tracker publishes magnets, Jackett redirects straight to one and
+ * there is nothing to do but take it — trackers and all, which is more than a
+ * magnet built from a bare hash would have carried. A redirect to an http URL
+ * is rarer — Jackett fetches torrent files itself and answers with the bytes,
+ * which is `magnetFromTorrent`'s half — but where one does name a cache that
+ * addresses torrents by hash, itorrents.org/torrent/<HASH>.torrent, those are
+ * the same forty characters a magnet would have named.
  *
  * Anything else — a relative path, an error page, a URL with no hash in it —
  * is not an answer, and the release keeps the nothing it already had.
@@ -142,6 +144,144 @@ export function magnetFromLocation(
 
   const hash = hashFromUrls([location]);
   return hash ? magnetFor(hash, title) : undefined;
+}
+
+/**
+ * A magnet made from the torrent file Jackett answered with instead.
+ *
+ * Jackett only redirects when the indexer gave it a magnet. Where it got a
+ * link to a .torrent — LimeTorrents whenever its page has no magnet and its
+ * download falls back to iTorrents — Jackett fetches the file itself and
+ * answers 200 with the bytes, so there is no `Location` to read and the
+ * release used to come back bare. The file says everything a magnet would:
+ * the info hash is the SHA-1 of its bencoded `info` dictionary, exactly as
+ * written, and its announce URLs are the trackers.
+ *
+ * Anything that is not a well-formed torrent yields nothing, as a redirect
+ * with no hash in it does.
+ */
+export function magnetFromTorrent(
+  bytes: Uint8Array,
+  title: string,
+): string | undefined {
+  let torrent: TorrentFacts;
+  try {
+    torrent = readTorrent(bytes);
+  } catch {
+    return undefined;
+  }
+  if (!torrent.info) return undefined;
+
+  const hash = createHash("sha1")
+    .update(bytes.subarray(torrent.info.start, torrent.info.end))
+    .digest("hex");
+
+  return withTrackers(magnetFor(hash, title), torrent.trackers);
+}
+
+type TorrentFacts = {
+  info?: { start: number; end: number };
+  trackers: string[];
+};
+
+const ascii = (byte: number) => String.fromCharCode(byte);
+
+/**
+ * Just enough bencode to find a torrent's `info` dictionary and its trackers.
+ *
+ * Walked rather than decoded, because the hash is of the dictionary's original
+ * bytes: re-encoding a decoded copy only reproduces them when the file was
+ * written canonically, and the point is not to depend on that.
+ */
+function readTorrent(bytes: Uint8Array): TorrentFacts {
+  const utf8 = new TextDecoder();
+
+  /** Where a byte string at `pos` starts and ends. */
+  const string = (pos: number) => {
+    let colon = pos;
+    while (colon < bytes.length && bytes[colon] !== 0x3a) {
+      if (bytes[colon] < 0x30 || bytes[colon] > 0x39) {
+        throw new Error("bad string length");
+      }
+      colon++;
+    }
+    const start = colon + 1;
+    const end = start + Number(utf8.decode(bytes.subarray(pos, colon)));
+    if (colon === pos || colon >= bytes.length || end > bytes.length) {
+      throw new Error("truncated string");
+    }
+    return { start, end };
+  };
+
+  /** The position just past whatever value starts at `pos`. */
+  const skip = (pos: number): number => {
+    const kind = ascii(bytes[pos]);
+    if (kind === "i") {
+      const end = bytes.indexOf(0x65, pos);
+      if (end < 0) throw new Error("truncated integer");
+      return end + 1;
+    }
+    if (kind === "l" || kind === "d") {
+      pos++;
+      while (pos < bytes.length && bytes[pos] !== 0x65) pos = skip(pos);
+      if (pos >= bytes.length) throw new Error("truncated container");
+      return pos + 1;
+    }
+    return string(pos).end;
+  };
+
+  const text = (pos: number) => {
+    const { start, end } = string(pos);
+    return utf8.decode(bytes.subarray(start, end));
+  };
+
+  /** Every string in a list of lists — the shape of `announce-list`. */
+  const tiers = (pos: number): string[] => {
+    const out: string[] = [];
+    if (ascii(bytes[pos]) !== "l") return out;
+    pos++;
+    while (pos < bytes.length && bytes[pos] !== 0x65) {
+      if (ascii(bytes[pos]) === "l") {
+        let inner = pos + 1;
+        while (inner < bytes.length && bytes[inner] !== 0x65) {
+          if (ascii(bytes[inner]) !== "i" && ascii(bytes[inner]) !== "l" &&
+              ascii(bytes[inner]) !== "d") {
+            out.push(text(inner));
+          }
+          inner = skip(inner);
+        }
+      }
+      pos = skip(pos);
+    }
+    return out;
+  };
+
+  if (ascii(bytes[0]) !== "d") throw new Error("not a dictionary");
+
+  const facts: TorrentFacts = { trackers: [] };
+  let pos = 1;
+  while (pos < bytes.length && bytes[pos] !== 0x65) {
+    const key = text(pos);
+    const valueAt = string(pos).end;
+    const valueEnd = skip(valueAt);
+
+    if (key === "info" && ascii(bytes[valueAt]) === "d") {
+      facts.info = { start: valueAt, end: valueEnd };
+    } else if (key === "announce" && /\d/.test(ascii(bytes[valueAt]))) {
+      facts.trackers.unshift(text(valueAt));
+    } else if (key === "announce-list") {
+      facts.trackers.push(...tiers(valueAt));
+    }
+    pos = valueEnd;
+  }
+  if (pos >= bytes.length) throw new Error("truncated torrent");
+
+  facts.trackers = [
+    ...new Set(
+      facts.trackers.filter((url) => /^(udp|https?|wss?):\/\//i.test(url)),
+    ),
+  ];
+  return facts;
 }
 
 /** The `<error>` element Jackett returns, often alongside a 200. */

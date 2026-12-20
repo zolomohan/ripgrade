@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -5,6 +6,7 @@ import {
   feedError,
   infoHashOf,
   magnetFromLocation,
+  magnetFromTorrent,
   parseCaps,
   parseTorznab,
   shareTrackers,
@@ -208,6 +210,48 @@ test("a redirect with no hash in it yields no magnet", () => {
     undefined,
   );
   assert.equal(magnetFromLocation("/relative/path", "Inception"), undefined);
+});
+
+/**
+ * A torrent file as Jackett hands it back: bencoded, `announce` and
+ * `announce-list` before `info`, and `info` holding a nested dictionary and
+ * binary piece hashes — the parts a walker that guessed would get wrong.
+ */
+const TORRENT_INFO =
+  "d6:lengthi1048576e4:name13:Inception.mkv12:piece lengthi262144e6:pieces20:" +
+  "\u0000\u00ff".repeat(10) +
+  "e";
+const TORRENT_FILE = Buffer.concat([
+  Buffer.from(
+    "d8:announce30:udp://tracker.example:1337/ann" +
+      "13:announce-listll30:udp://tracker.example:1337/annel30:https://other.example/announceee" +
+      "7:comment4:test4:info",
+    "latin1",
+  ),
+  Buffer.from(TORRENT_INFO, "latin1"),
+  Buffer.from("e", "latin1"),
+]);
+
+test("a torrent file Jackett answered with becomes a magnet", () => {
+  const hash = createHash("sha1")
+    .update(Buffer.from(TORRENT_INFO, "latin1"))
+    .digest("hex");
+  const magnet = magnetFromTorrent(new Uint8Array(TORRENT_FILE), "Inception 2010");
+
+  assert.ok(magnet?.startsWith(`magnet:?xt=urn:btih:${hash}&dn=Inception%202010`));
+  assert.equal(infoHashOf(magnet!), hash);
+  assert.deepEqual(trackersOf(magnet), [
+    "udp://tracker.example:1337/ann",
+    "https://other.example/announce",
+  ]);
+});
+
+test("a body that is not a torrent yields no magnet", () => {
+  const bytes = (text: string) => new Uint8Array(Buffer.from(text));
+  assert.equal(magnetFromTorrent(bytes("<html>Not found</html>"), "X"), undefined);
+  assert.equal(magnetFromTorrent(bytes("d4:infod4:name"), "X"), undefined);
+  assert.equal(magnetFromTorrent(bytes("d7:comment4:teste"), "X"), undefined);
+  assert.equal(magnetFromTorrent(new Uint8Array(), "X"), undefined);
 });
 
 test("the info hash is read back out of a magnet", () => {
