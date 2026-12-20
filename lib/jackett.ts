@@ -5,6 +5,7 @@ import {
   feedError,
   infoHashOf,
   magnetFromLocation,
+  magnetFromTorrent,
   parseCaps,
   parseTorznab,
   type Caps,
@@ -226,10 +227,17 @@ const RESOLVE_CONCURRENCY = 8;
 const RESOLVE_TIMEOUT_MS = 15_000;
 
 /**
+ * Larger than any torrent file a film or a season needs — even a long pack
+ * with small pieces is a few megabytes — so anything past it is not one.
+ */
+const MAX_TORRENT_BYTES = 16 * 1024 * 1024;
+
+/**
  * The magnet Jackett will only hand over in private.
  *
  * Asking `/dl/` for a release answers 302 with the magnet in the `Location`
- * header — the whole thing, trackers included. The request cannot be made from
+ * header — the whole thing, trackers included — or, where the indexer only had
+ * a torrent file, 200 with the file. The request cannot be made from
  * the page, because the URL carries the API key; made from here it is one
  * redirect that never gets followed, so the key stays on this side and the
  * magnet is all that comes back.
@@ -259,8 +267,8 @@ async function resolveMagnet(
   let response: Response;
   try {
     response = await fetch(url, {
-      // The point of the whole call: the answer is the header, and following
-      // it would fetch a torrent this app has no reason to hold.
+      // A magnet answer is the header itself, and a redirect elsewhere is
+      // read for the hash it names rather than followed.
       redirect: "manual",
       cache: "no-store",
       signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS),
@@ -272,15 +280,29 @@ async function resolveMagnet(
   }
 
   const location = response.headers.get("location");
+  if (location) return magnetFromLocation(location, title);
 
-  // An indexer that answers with the torrent file itself sends a body instead
-  // of a redirect, and one left unread holds the connection open.
-  if (!location) {
+  /*
+   * No redirect means Jackett fetched a .torrent and is answering with the
+   * file — what LimeTorrents does whenever a page has no magnet and its
+   * download falls back to iTorrents. The file names its own hash, so it is
+   * read rather than thrown away. Anything else — an error, or a body too big
+   * to be a torrent — is cancelled unread, since one left open holds the
+   * connection.
+   */
+  const length = Number(response.headers.get("content-length") ?? 0);
+  if (!response.ok || length > MAX_TORRENT_BYTES) {
     await response.body?.cancel();
     return undefined;
   }
 
-  return magnetFromLocation(location, title);
+  try {
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > MAX_TORRENT_BYTES) return undefined;
+    return magnetFromTorrent(bytes, title);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
